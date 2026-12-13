@@ -13,7 +13,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -22,13 +22,15 @@
 
 #include <ql/cashflows/cashflows.hpp>
 #include <ql/cashflows/coupon.hpp>
-#include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/cashflows/couponpricer.hpp>
+#include <ql/cashflows/fixedratecoupon.hpp>
 #include <ql/math/solvers1d/brent.hpp>
 #include <ql/math/solvers1d/newtonsafe.hpp>
-#include <ql/cashflows/couponpricer.hpp>
 #include <ql/patterns/visitor.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/termstructures/yield/zerospreadedtermstructure.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -38,12 +40,12 @@ namespace QuantLib {
         QL_REQUIRE(!leg.empty(), "empty leg");
 
         Date d = Date::maxDate();
-        for (Size i=0; i<leg.size(); ++i) {
-            ext::shared_ptr<Coupon> c = ext::dynamic_pointer_cast<Coupon>(leg[i]);
-            if (c)
+        for (const auto& i : leg) {
+            ext::shared_ptr<Coupon> c = coupon_cast(i);
+            if (c != nullptr)
                 d = std::min(d, c->accrualStartDate());
             else
-                d = std::min(d, leg[i]->date());
+                d = std::min(d, i->date());
         }
         return d;
     }
@@ -52,18 +54,18 @@ namespace QuantLib {
         QL_REQUIRE(!leg.empty(), "empty leg");
 
         Date d = Date::minDate();
-        for (Size i=0; i<leg.size(); ++i) {
-            ext::shared_ptr<Coupon> c = ext::dynamic_pointer_cast<Coupon>(leg[i]);
-            if (c)
+        for (const auto& i : leg) {
+            ext::shared_ptr<Coupon> c = coupon_cast(i);
+            if (c != nullptr)
                 d = std::max(d, c->accrualEndDate());
             else
-                d = std::max(d, leg[i]->date());
+                d = std::max(d, i->date());
         }
         return d;
     }
 
     bool CashFlows::isExpired(const Leg& leg,
-                              bool includeSettlementDateFlows,
+                              const std::optional<bool>& includeSettlementDateFlows,
                               Date settlementDate)
     {
         if (leg.empty())
@@ -81,7 +83,7 @@ namespace QuantLib {
 
     Leg::const_reverse_iterator
     CashFlows::previousCashFlow(const Leg& leg,
-                                bool includeSettlementDateFlows,
+                                const std::optional<bool>& includeSettlementDateFlows,
                                 Date settlementDate) {
         if (leg.empty())
             return leg.rend();
@@ -99,7 +101,7 @@ namespace QuantLib {
 
     Leg::const_iterator
     CashFlows::nextCashFlow(const Leg& leg,
-                            bool includeSettlementDateFlows,
+                            const std::optional<bool>& includeSettlementDateFlows,
                             Date settlementDate) {
         if (leg.empty())
             return leg.end();
@@ -116,31 +118,31 @@ namespace QuantLib {
     }
 
     Date CashFlows::previousCashFlowDate(const Leg& leg,
-                                         bool includeSettlementDateFlows,
+                                         const std::optional<bool>& includeSettlementDateFlows,
                                          Date settlementDate) {
         Leg::const_reverse_iterator cf;
         cf = previousCashFlow(leg, includeSettlementDateFlows, settlementDate);
 
         if (cf==leg.rend())
-            return Date();
+            return {};
 
         return (*cf)->date();
     }
 
     Date CashFlows::nextCashFlowDate(const Leg& leg,
-                                     bool includeSettlementDateFlows,
+                                     const std::optional<bool>& includeSettlementDateFlows,
                                      Date settlementDate) {
         Leg::const_iterator cf;
         cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
 
         if (cf==leg.end())
-            return Date();
+            return {};
 
         return (*cf)->date();
     }
 
     Real CashFlows::previousCashFlowAmount(const Leg& leg,
-                                           bool includeSettlementDateFlows,
+                                           const std::optional<bool>& includeSettlementDateFlows,
                                            Date settlementDate) {
         Leg::const_reverse_iterator cf;
         cf = previousCashFlow(leg, includeSettlementDateFlows, settlementDate);
@@ -156,7 +158,7 @@ namespace QuantLib {
     }
 
     Real CashFlows::nextCashFlowAmount(const Leg& leg,
-                                       bool includeSettlementDateFlows,
+                                       const std::optional<bool>& includeSettlementDateFlows,
                                        Date settlementDate) {
         Leg::const_iterator cf;
         cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
@@ -175,9 +177,8 @@ namespace QuantLib {
     namespace {
 
         template<typename Iter>
-        Rate aggregateRate(const Leg& leg,
-                           Iter first,
-                           Iter last) {
+        Rate aggregateRate(Iter first,
+                           const Iter& last) {
             if (first==last) return 0.0;
 
             Date paymentDate = (*first)->date();
@@ -187,7 +188,7 @@ namespace QuantLib {
             DayCounter dc;
             Rate result = 0.0;
             for (; first<last && (*first)->date()==paymentDate; ++first) {
-                ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*first);
+                ext::shared_ptr<Coupon> cp = coupon_cast(*first);
                 if (cp) {
                     if (firstCouponFound) {
                         QL_REQUIRE(nominal       == cp->nominal() &&
@@ -212,197 +213,181 @@ namespace QuantLib {
     } // anonymous namespace ends here
 
     Rate CashFlows::previousCouponRate(const Leg& leg,
-                                       bool includeSettlementDateFlows,
+                                       const std::optional<bool>& includeSettlementDateFlows,
                                        Date settlementDate) {
         Leg::const_reverse_iterator cf;
         cf = previousCashFlow(leg, includeSettlementDateFlows, settlementDate);
 
-        return aggregateRate<Leg::const_reverse_iterator>(leg, cf, leg.rend());
+        return aggregateRate(cf, leg.rend());
     }
 
     Rate CashFlows::nextCouponRate(const Leg& leg,
-                                   bool includeSettlementDateFlows,
+                                   const std::optional<bool>& includeSettlementDateFlows,
                                    Date settlementDate) {
         Leg::const_iterator cf;
         cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
-        return aggregateRate<Leg::const_iterator>(leg, cf, leg.end());
+        return aggregateRate(cf, leg.end());
     }
 
     Real CashFlows::nominal(const Leg& leg,
-                            bool includeSettlementDateFlows,
+                            const std::optional<bool>& includeSettlementDateFlows,
                             Date settlementDate) {
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
         if (cf==leg.end()) return 0.0;
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->nominal();
         }
         return 0.0;
     }
 
     Date CashFlows::accrualStartDate(const Leg& leg,
-                                     bool includeSettlementDateFlows,
+                                     const std::optional<bool>& includeSettlementDateFlows,
                                      Date settlementDate) {
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
-        if (cf==leg.end()) return Date();
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
+        if (cf==leg.end())
+            return {};
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->accrualStartDate();
         }
-        return Date();
+        return {};
     }
 
     Date CashFlows::accrualEndDate(const Leg& leg,
-                                   bool includeSettlementDateFlows,
+                                   const std::optional<bool>& includeSettlementDateFlows,
                                    Date settlementDate) {
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
-        if (cf==leg.end()) return Date();
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
+        if (cf==leg.end())
+            return {};
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->accrualEndDate();
         }
-        return Date();
+        return {};
     }
 
     Date CashFlows::referencePeriodStart(const Leg& leg,
-                                         bool includeSettlementDateFlows,
+                                         const std::optional<bool>& includeSettlementDateFlows,
                                          Date settlementDate) {
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
-        if (cf==leg.end()) return Date();
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
+        if (cf==leg.end())
+            return {};
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->referencePeriodStart();
         }
-        return Date();
+        return {};
     }
 
     Date CashFlows::referencePeriodEnd(const Leg& leg,
-                                       bool includeSettlementDateFlows,
+                                       const std::optional<bool>& includeSettlementDateFlows,
                                        Date settlementDate) {
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
-        if (cf==leg.end()) return Date();
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
+        if (cf==leg.end())
+            return {};
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->referencePeriodEnd();
         }
-        return Date();
+        return {};
     }
 
     Time CashFlows::accrualPeriod(const Leg& leg,
-                                  bool includeSettlementDateFlows,
+                                  const std::optional<bool>& includeSettlementDateFlows,
                                   Date settlementDate) {
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
         if (cf==leg.end()) return 0;
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->accrualPeriod();
         }
         return 0;
     }
 
     Date::serial_type CashFlows::accrualDays(const Leg& leg,
-                                             bool includeSettlementDateFlows,
+                                             const std::optional<bool>& includeSettlementDateFlows,
                                              Date settlementDate) {
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
         if (cf==leg.end()) return 0;
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->accrualDays();
         }
         return 0;
     }
 
     Time CashFlows::accruedPeriod(const Leg& leg,
-                                  bool includeSettlementDateFlows,
+                                  const std::optional<bool>& includeSettlementDateFlows,
                                   Date settlementDate) {
         if (settlementDate == Date())
             settlementDate = Settings::instance().evaluationDate();
 
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
         if (cf==leg.end()) return 0;
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->accruedPeriod(settlementDate);
         }
         return 0;
     }
 
     Date::serial_type CashFlows::accruedDays(const Leg& leg,
-                                             bool includeSettlementDateFlows,
+                                             const std::optional<bool>& includeSettlementDateFlows,
                                              Date settlementDate) {
         if (settlementDate == Date())
             settlementDate = Settings::instance().evaluationDate();
 
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
         if (cf==leg.end()) return 0;
 
         Date paymentDate = (*cf)->date();
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 return cp->accruedDays(settlementDate);
         }
         return 0;
     }
 
     Real CashFlows::accruedAmount(const Leg& leg,
-                                  bool includeSettlementDateFlows,
+                                  const std::optional<bool>& includeSettlementDateFlows,
                                   Date settlementDate) {
         if (settlementDate == Date())
             settlementDate = Settings::instance().evaluationDate();
 
-        Leg::const_iterator cf = nextCashFlow(leg,
-                                              includeSettlementDateFlows,
-                                              settlementDate);
+        auto cf = nextCashFlow(leg, includeSettlementDateFlows, settlementDate);
         if (cf==leg.end()) return 0.0;
 
         Date paymentDate = (*cf)->date();
         Real result = 0.0;
         for (; cf<leg.end() && (*cf)->date()==paymentDate; ++cf) {
-            ext::shared_ptr<Coupon> cp = ext::dynamic_pointer_cast<Coupon>(*cf);
-            if (cp)
+            ext::shared_ptr<Coupon> cp = coupon_cast(*cf);
+            if (cp != nullptr)
                 result += cp->accruedAmount(settlementDate);
         }
         return result;
@@ -411,27 +396,23 @@ namespace QuantLib {
     // YieldTermStructure utility functions
     namespace {
 
-        class BPSCalculator : public AcyclicVisitor,
-                              public Visitor<CashFlow>,
-                              public Visitor<Coupon> {
+        class BPSCalculator {
           public:
             explicit BPSCalculator(const YieldTermStructure& discountCurve)
-            : discountCurve_(discountCurve), bps_(0.0), nonSensNPV_(0.0) {}
-            void visit(Coupon& c) {
-                Real bps = c.nominal() *
-                           c.accrualPeriod() *
-                           discountCurve_.discount(c.date());
-                bps_ += bps;
-            }
-            void visit(CashFlow& cf) {
-                nonSensNPV_ += cf.amount() * 
-                               discountCurve_.discount(cf.date());
+            : discountCurve_(discountCurve) {}
+            void operator()(const ext::shared_ptr<CashFlow>& c) {
+                if (auto cpn = coupon_cast(c))
+                    bps_ +=
+                        cpn->nominal() * cpn->accrualPeriod() * discountCurve_.discount(c->date());
+                else
+                    nonSensNPV_ += c->amount() * discountCurve_.discount(c->date());
             }
             Real bps() const { return bps_; }
             Real nonSensNPV() const { return nonSensNPV_; }
+
           private:
             const YieldTermStructure& discountCurve_;
-            Real bps_, nonSensNPV_;
+            Real bps_ = 0.0, nonSensNPV_ = 0.0;
         };
 
         const Spread basisPoint_ = 1.0e-4;
@@ -439,7 +420,7 @@ namespace QuantLib {
 
     Real CashFlows::npv(const Leg& leg,
                         const YieldTermStructure& discountCurve,
-                        bool includeSettlementDateFlows,
+                        const std::optional<bool>& includeSettlementDateFlows,
                         Date settlementDate,
                         Date npvDate) {
 
@@ -453,12 +434,10 @@ namespace QuantLib {
             npvDate = settlementDate;
 
         Real totalNPV = 0.0;
-        for (Size i=0; i<leg.size(); ++i) {
-            if (!leg[i]->hasOccurred(settlementDate,
-                                     includeSettlementDateFlows) &&
-                !leg[i]->tradingExCoupon(settlementDate))
-                totalNPV += leg[i]->amount() *
-                            discountCurve.discount(leg[i]->date());
+        for (const auto& i : leg) {
+            if (!i->hasOccurred(settlementDate, includeSettlementDateFlows) &&
+                !i->tradingExCoupon(settlementDate))
+                totalNPV += i->amount() * discountCurve.discount(i->date());
         }
 
         return totalNPV/discountCurve.discount(npvDate);
@@ -466,7 +445,7 @@ namespace QuantLib {
 
     Real CashFlows::bps(const Leg& leg,
                         const YieldTermStructure& discountCurve,
-                        bool includeSettlementDateFlows,
+                        const std::optional<bool>& includeSettlementDateFlows,
                         Date settlementDate,
                         Date npvDate) {
         if (leg.empty())
@@ -479,53 +458,59 @@ namespace QuantLib {
             npvDate = settlementDate;
 
         BPSCalculator calc(discountCurve);
-        for (Size i=0; i<leg.size(); ++i) {
-            if (!leg[i]->hasOccurred(settlementDate,
-                                     includeSettlementDateFlows) &&
-                !leg[i]->tradingExCoupon(settlementDate))
-                leg[i]->accept(calc);
+        for (const auto& i : leg) {
+            if (!i->hasOccurred(settlementDate, includeSettlementDateFlows) &&
+                !i->tradingExCoupon(settlementDate))
+                calc(i);
         }
-        return basisPoint_*calc.bps()/discountCurve.discount(npvDate);
+        return basisPoint_ * calc.bps() / discountCurve.discount(npvDate);
     }
 
-    void CashFlows::npvbps(const Leg& leg,
-                           const YieldTermStructure& discountCurve,
-                           bool includeSettlementDateFlows,
-                           Date settlementDate,
-                           Date npvDate,
-                           Real& npv,
-                           Real& bps) {
+    std::pair<Real, Real> CashFlows::npvbps(const Leg& leg,
+                                            const YieldTermStructure& discountCurve,
+                                            const std::optional<bool>& includeSettlementDateFlows,
+                                            Date settlementDate,
+                                            Date npvDate) {
+        Real npv = 0.0;
+        Real bps = 0.0;
 
-        npv = 0.0;
         if (leg.empty()) {
-            bps = 0.0;
-            return;
+            return { npv, bps };
         }
 
-        for (Size i=0; i<leg.size(); ++i) {
-            CashFlow& cf = *leg[i];
+        if (settlementDate == Date())
+            settlementDate = Settings::instance().evaluationDate();
+
+        if (npvDate == Date())
+            npvDate = settlementDate;
+
+        for (const auto& i : leg) {
+            CashFlow& cf = *i;
             if (!cf.hasOccurred(settlementDate,
                                 includeSettlementDateFlows) &&
                 !cf.tradingExCoupon(settlementDate)) {
-                ext::shared_ptr<Coupon> cp =
-                    ext::dynamic_pointer_cast<Coupon>(leg[i]);
+                ext::shared_ptr<Coupon> cp = coupon_cast(i);
                 Real df = discountCurve.discount(cf.date());
                 npv += cf.amount() * df;
-                if(cp != NULL)
+                if (cp != nullptr)
                     bps += cp->nominal() * cp->accrualPeriod() * df;
             }
         }
         DiscountFactor d = discountCurve.discount(npvDate);
         npv /= d;
         bps = basisPoint_ * bps / d;
+
+        return { npv, bps };
     }
 
     Rate CashFlows::atmRate(const Leg& leg,
                             const YieldTermStructure& discountCurve,
-                            bool includeSettlementDateFlows,
+                            const std::optional<bool>& includeSettlementDateFlows,
                             Date settlementDate,
                             Date npvDate,
                             Real targetNpv) {
+        if (leg.empty())
+            return 0.0;
 
         if (settlementDate == Date())
             settlementDate = Settings::instance().evaluationDate();
@@ -535,20 +520,17 @@ namespace QuantLib {
 
         Real npv = 0.0;
         BPSCalculator calc(discountCurve);
-        for (Size i=0; i<leg.size(); ++i) {
-            CashFlow& cf = *leg[i];
-            if (!cf.hasOccurred(settlementDate,
-                                includeSettlementDateFlows) &&
-                !cf.tradingExCoupon(settlementDate)) {
-                npv += cf.amount() *
-                       discountCurve.discount(cf.date());
-                cf.accept(calc);
+        for (const auto& i : leg) {
+            if (!i->hasOccurred(settlementDate, includeSettlementDateFlows) &&
+                !i->tradingExCoupon(settlementDate)) {
+                npv += i->amount() * discountCurve.discount(i->date());
+                calc(i);
             }
         }
 
-        if (targetNpv==Null<Real>())
+        if (targetNpv==Null<Real>()) {
             targetNpv = npv - calc.nonSensNPV();
-        else {
+        } else {
             targetNpv *= discountCurve.discount(npvDate);
             targetNpv -= calc.nonSensNPV();
         }
@@ -560,6 +542,98 @@ namespace QuantLib {
         QL_REQUIRE(bps!=0.0, "null bps: impossible atm rate");
 
         return targetNpv/bps;
+    }
+
+    Rate CashFlows::impliedFixedRate(const Leg& leg,
+                                     const YieldTermStructure& discountCurve,
+                                     const std::optional<bool>& includeSettlementDateFlows,
+                                     Date settlementDate,
+                                     Date npvDate,
+                                     Real targetNpv,
+                                     Real accuracy,
+                                     Size maxIterations) {
+        if (leg.empty())
+            return 0.0;
+
+        if (settlementDate == Date())
+            settlementDate = Settings::instance().evaluationDate();
+
+        if (npvDate == Date())
+            npvDate = settlementDate;
+
+        Real npv = 0.0;
+        BPSCalculator calc(discountCurve);
+        std::vector<ext::shared_ptr<FixedRateCoupon>> coupons;
+        std::vector<DiscountFactor> discounts;
+        bool allSimple = true;
+        // the rate must keep (1 + r/f) positive for every compounded coupon
+        Real lowerBound = Null<Real>();
+        for (const auto& i : leg) {
+            if (!i->hasOccurred(settlementDate, includeSettlementDateFlows) &&
+                !i->tradingExCoupon(settlementDate)) {
+                auto coupon = ext::dynamic_pointer_cast<FixedRateCoupon>(i);
+                QL_REQUIRE(coupon != nullptr || coupon_cast(i) == nullptr,
+                           "fixed-rate coupons required to calculate the implied fixed rate");
+                DiscountFactor discount = discountCurve.discount(i->date());
+                npv += i->amount() * discount;
+                calc(i);
+                if (coupon != nullptr) {
+                    coupons.push_back(coupon);
+                    discounts.push_back(discount);
+                    Compounding compounding = coupon->interestRate().compounding();
+                    if (compounding != Simple)
+                        allSimple = false;
+                    if (compounding != Simple && compounding != Continuous) {
+                        Real bound = -Real(int(coupon->interestRate().frequency()));
+                        lowerBound =
+                            lowerBound == Null<Real>() ? bound : std::max<Real>(lowerBound, bound);
+                    }
+                }
+            }
+        }
+
+        if (targetNpv == Null<Real>())
+            targetNpv = npv - calc.nonSensNPV();
+        else {
+            targetNpv *= discountCurve.discount(npvDate);
+            targetNpv -= calc.nonSensNPV();
+        }
+
+        // a null rate gives null coupons whatever the compounding
+        if (targetNpv == 0.0)
+            return 0.0;
+
+        Real bps = calc.bps();
+        QL_REQUIRE(bps != 0.0, "null bps: impossible implied fixed rate");
+
+        // exact for simple interest, a starting guess otherwise
+        Rate linearRate = targetNpv / bps;
+        if (allSimple)
+            return linearRate;
+
+        auto error = [&](Rate r) -> Real {
+            Real result = 0.0;
+            for (Size i = 0; i < coupons.size(); ++i) {
+                // same calculation as in FixedRateCoupon::amount()
+                const InterestRate& couponRate = coupons[i]->interestRate();
+                InterestRate rate(r, couponRate.dayCounter(), couponRate.compounding(),
+                                  couponRate.frequency());
+                Real compound = rate.compoundFactor(
+                    coupons[i]->accrualStartDate(), coupons[i]->accrualEndDate(),
+                    coupons[i]->referencePeriodStart(), coupons[i]->referencePeriodEnd());
+                result += coupons[i]->nominal() * (compound - 1.0) * discounts[i];
+            }
+            return result - targetNpv;
+        };
+
+        Brent solver;
+        solver.setMaxEvaluations(maxIterations);
+        Rate guess = linearRate;
+        if (lowerBound != Null<Real>()) {
+            solver.setLowerBound(lowerBound);
+            guess = std::max<Real>(guess, 0.5 * lowerBound);
+        }
+        return solver.solve(error, accuracy, guess, 0.001);
     }
 
     // IRR utility functions
@@ -577,15 +651,15 @@ namespace QuantLib {
         }
 
         // helper fucntion used to calculate Time-To-Discount for each stage when calculating discount factor stepwisely
-        Time getStepwiseDiscountTime(const ext::shared_ptr<QuantLib::CashFlow> cashFlow,
+        Time getStepwiseDiscountTime(const ext::shared_ptr<QuantLib::CashFlow>& cashFlow,
                                      const DayCounter& dc,
                                      Date npvDate,
                                      Date lastDate) {
             Date cashFlowDate = cashFlow->date();
             Date refStartDate, refEndDate;
             ext::shared_ptr<Coupon> coupon =
-                    ext::dynamic_pointer_cast<Coupon>(cashFlow);
-            if (coupon) {
+                    coupon_cast(cashFlow);
+            if (coupon != nullptr) {
                 refStartDate = coupon->referencePeriodStart();
                 refEndDate = coupon->referencePeriodEnd();
             } else {
@@ -599,22 +673,141 @@ namespace QuantLib {
                 refEndDate = cashFlowDate;
             }
 
-            if (coupon && lastDate!=coupon->accrualStartDate()) {
+            if ((coupon != nullptr) && lastDate != coupon->accrualStartDate()) {
                 Time couponPeriod = dc.yearFraction(coupon->accrualStartDate(),
                                                 cashFlowDate, refStartDate, refEndDate);
                 Time accruedPeriod = dc.yearFraction(coupon->accrualStartDate(),
                                                 lastDate, refStartDate, refEndDate);
                 return couponPeriod - accruedPeriod;
-            }
-            else {
+            } else {
                 return dc.yearFraction(lastDate, cashFlowDate,
                                        refStartDate, refEndDate);
             }
         }
 
+        std::pair<InterestRate, InterestRate> stepwiseYields(const InterestRate& y) {
+            static auto clone = [](const InterestRate& y, Compounding c) {
+                return InterestRate(y.rate(), y.dayCounter(), c, y.frequency());
+            };
+
+            // we return the yield to be used in the normal case and,
+            // if any, the one to be used in the exceptional case.
+            switch (y.compounding()) {
+              case SimpleThenCompounded:
+              case CompoundedThenSimple:
+                return { clone(y, Compounded), clone(y, Simple) };
+              default:
+                return { y, y };
+            }
+        }
+
+        InterestRate choose(const InterestRate& main,
+                            const InterestRate& exception,
+                            Compounding compounding,
+                            bool inFirstPeriod,
+                            const Date& cashFlowDate,
+                            const Date& finalCashFlowDate) {
+            // The exceptions are positional: the first interval is
+            // simple for SimpleThenCompounded and the final interval is
+            // simple for CompoundedThenSimple.
+            switch (compounding) {
+              case SimpleThenCompounded:
+                return inFirstPeriod ? exception : main;
+              case CompoundedThenSimple:
+                return cashFlowDate == finalCashFlowDate ? exception : main;
+              default:
+                return main;
+            }
+        }
+        
+        struct CashFlowResults {
+            Real npv = 0.0;
+            Real firstDerivative = 0.0;
+            Real secondDerivative = 0.0;
+            Real weightedTime = 0.0;
+        };
+
+        CashFlowResults cashFlowResults(const Leg& leg,
+                                        const InterestRate& yield,
+                                        const std::optional<bool>& includeSettlementDateFlows,
+                                        const Date& settlementDate,
+                                        const Date& npvDate,
+                                        const bool computeFirstDerivative,
+                                        const bool computeSecondDerivative,
+                                        const bool computeWeightedTime) {
+
+            CashFlowResults results;
+            DiscountFactor discount = 1.0;
+            Real firstDerivative = 0.0;
+            Real secondDerivative = 0.0;
+            Time t = 0.0;
+            Date lastDate = npvDate;
+            const DayCounter& dc = yield.dayCounter();
+            bool inFirstPeriod = true;
+            Real previousDiscount = 1.0;
+            Real previousFirstDerivative = 0.0;
+            Real previousSecondDerivative = 0.0;
+            Real thisDiscount = 1.0;
+            Real thisFirstDerivative = 0.0;
+            Real thisSecondDerivative = 0.0;
+
+            auto [y_main, y_exception] = stepwiseYields(yield);
+
+            for (const auto& cashFlow : leg) {
+                if (cashFlow->hasOccurred(settlementDate, includeSettlementDateFlows))
+                    continue;
+
+                Real amount = cashFlow->amount();
+                if (cashFlow->tradingExCoupon(settlementDate))
+                    amount = 0.0;
+
+                const Time dt = getStepwiseDiscountTime(cashFlow, dc, npvDate, lastDate);
+                t += dt;
+
+                previousDiscount = discount;
+                if (computeFirstDerivative) {
+                    previousFirstDerivative = firstDerivative;
+                    if (computeSecondDerivative)
+                        previousSecondDerivative = secondDerivative;
+                }
+
+                const InterestRate& y = choose(y_main, y_exception, yield.compounding(),
+                                               inFirstPeriod, cashFlow->date(), leg.back()->date());
+
+                thisDiscount = y.discountFactor(dt);
+                discount = previousDiscount * thisDiscount;
+
+                if (computeFirstDerivative) {
+                    // Differentiate the product of this interval's discount
+                    // factor and all preceding factors.
+                    thisFirstDerivative = y.discountFactorFirstDerivative(dt);
+                    firstDerivative = previousFirstDerivative * thisDiscount +
+                                      previousDiscount * thisFirstDerivative;
+                    results.firstDerivative += amount * firstDerivative;
+                    if (computeSecondDerivative) {
+                        thisSecondDerivative = y.discountFactorSecondDerivative(dt);
+                        secondDerivative = previousSecondDerivative * thisDiscount +
+                                           2.0 * previousFirstDerivative * thisFirstDerivative +
+                                           previousDiscount * thisSecondDerivative;
+                        results.secondDerivative += amount * secondDerivative;
+                    }
+                }
+
+                results.npv += amount * discount;
+
+                if (computeWeightedTime)
+                    results.weightedTime += t * amount * discount;
+
+                lastDate = cashFlow->date();
+                inFirstPeriod = false;
+            }
+
+            return results;
+        }
+
         Real simpleDuration(const Leg& leg,
                             const InterestRate& y,
-                            bool includeSettlementDateFlows,
+                            const std::optional<bool>& includeSettlementDateFlows,
                             Date settlementDate,
                             Date npvDate) {
             if (leg.empty())
@@ -626,36 +819,16 @@ namespace QuantLib {
             if (npvDate == Date())
                 npvDate = settlementDate;
 
-            Real P = 0.0;
-            Real dPdy = 0.0;
-            Time t = 0.0;
-            Date lastDate = npvDate;
-            const DayCounter& dc = y.dayCounter();
-            for (Size i=0; i<leg.size(); ++i) {
-                if (leg[i]->hasOccurred(settlementDate,
-                                        includeSettlementDateFlows))
-                    continue;
-
-                Real c = leg[i]->amount();
-                if (leg[i]->tradingExCoupon(settlementDate)) {
-                    c = 0.0;
-                }
-
-                t += getStepwiseDiscountTime(leg[i], dc, npvDate, lastDate);
-                DiscountFactor B = y.discountFactor(t);
-                P += c * B;
-                dPdy += t * c * B;
-                
-                lastDate = leg[i]->date();
-            }
-            if (P == 0.0) // no cashflows
+            const CashFlowResults results = cashFlowResults(
+                leg, y, includeSettlementDateFlows, settlementDate, npvDate, false, false, true);
+            if (results.npv == 0.0) // no cashflows
                 return 0.0;
-            return dPdy/P;
+            return results.weightedTime / results.npv;
         }
 
         Real modifiedDuration(const Leg& leg,
                               const InterestRate& y,
-                              bool includeSettlementDateFlows,
+                              const std::optional<bool>& includeSettlementDateFlows,
                               Date settlementDate,
                               Date npvDate) {
             if (leg.empty())
@@ -667,70 +840,23 @@ namespace QuantLib {
             if (npvDate == Date())
                 npvDate = settlementDate;
 
-            Real P = 0.0;
-            Time t = 0.0;
-            Real dPdy = 0.0;
-            Rate r = y.rate();
-            Natural N = y.frequency();
-            Date lastDate = npvDate;
-            const DayCounter& dc = y.dayCounter();
-            for (Size i=0; i<leg.size(); ++i) {
-                if (leg[i]->hasOccurred(settlementDate,
-                                        includeSettlementDateFlows))
-                    continue;
-
-                Real c = leg[i]->amount();
-                if (leg[i]->tradingExCoupon(settlementDate)) {
-                    c = 0.0;
-                }
-
-                t += getStepwiseDiscountTime(leg[i], dc, npvDate, lastDate);
-                DiscountFactor B = y.discountFactor(t);
-                P += c * B;
-                switch (y.compounding()) {
-                  case Simple:
-                    dPdy -= c * B*B * t;
-                    break;
-                  case Compounded:
-                    dPdy -= c * t * B/(1+r/N);
-                    break;
-                  case Continuous:
-                    dPdy -= c * B * t;
-                    break;
-                  case SimpleThenCompounded:
-                    if (t<=1.0/N)
-                        dPdy -= c * B*B * t;
-                    else
-                        dPdy -= c * t * B/(1+r/N);
-                    break;
-                  case CompoundedThenSimple:
-                    if (t>1.0/N)
-                        dPdy -= c * B*B * t;
-                    else
-                        dPdy -= c * t * B/(1+r/N);
-                    break;
-                  default:
-                    QL_FAIL("unknown compounding convention (" <<
-                            Integer(y.compounding()) << ")");
-                }
-                lastDate = leg[i]->date();
-            }
-
-            if (P == 0.0) // no cashflows
+            const CashFlowResults results = cashFlowResults(
+                leg, y, includeSettlementDateFlows, settlementDate, npvDate, true, false, false);
+            if (results.npv == 0.0) // no cashflows
                 return 0.0;
-            return -dPdy/P; // reverse derivative sign
+            return -results.firstDerivative / results.npv;
         }
 
         Real macaulayDuration(const Leg& leg,
                               const InterestRate& y,
-                              bool includeSettlementDateFlows,
+                              const std::optional<bool>& includeSettlementDateFlows,
                               Date settlementDate,
                               Date npvDate) {
 
             QL_REQUIRE(y.compounding() == Compounded,
                        "compounded rate required");
 
-            return (1.0+y.rate()/y.frequency()) *
+            return (1.0+y.rate()/Integer(y.frequency())) *
                 modifiedDuration(leg, y,
                                  includeSettlementDateFlows,
                                  settlementDate, npvDate);
@@ -747,17 +873,15 @@ namespace QuantLib {
 
     CashFlows::IrrFinder::IrrFinder(const Leg& leg,
                                     Real npv,
-                                    const DayCounter& dayCounter,
+                                    DayCounter dayCounter,
                                     Compounding comp,
                                     Frequency freq,
-                                    bool includeSettlementDateFlows,
+                                    const std::optional<bool>& includeSettlementDateFlows,
                                     Date settlementDate,
                                     Date npvDate)
-    : leg_(leg), npv_(npv),
-      dayCounter_(dayCounter), compounding_(comp), frequency_(freq),
-      includeSettlementDateFlows_(includeSettlementDateFlows),
-      settlementDate_(settlementDate),
-      npvDate_(npvDate) {
+    : leg_(leg), npv_(npv), dayCounter_(std::move(dayCounter)), compounding_(comp),
+      frequency_(freq), includeSettlementDateFlows_(includeSettlementDateFlows),
+      settlementDate_(settlementDate), npvDate_(npvDate) {
 
         if (settlementDate_ == Date())
             settlementDate_ = Settings::instance().evaluationDate();
@@ -773,14 +897,16 @@ namespace QuantLib {
         Real NPV = CashFlows::npv(leg_, yield,
                                   includeSettlementDateFlows_,
                                   settlementDate_, npvDate_);
-        return npv_ - NPV;
+        return NPV - npv_;
     }
 
     Real CashFlows::IrrFinder::derivative(Rate y) const {
         InterestRate yield(y, dayCounter_, compounding_, frequency_);
-        return modifiedDuration(leg_, yield,
-                                includeSettlementDateFlows_,
+        Real p = CashFlows::npv(leg_, yield, includeSettlementDateFlows_,
                                 settlementDate_, npvDate_);
+        return -modifiedDuration(leg_, yield,
+                                includeSettlementDateFlows_,
+                                settlementDate_, npvDate_) * p;
     }
 
     void CashFlows::IrrFinder::checkSign() const {
@@ -788,13 +914,12 @@ namespace QuantLib {
         // flows of the opposite sign have been specified (otherwise
         // IRR is nonsensical.)
 
-        Integer lastSign = sign(-npv_),
+        Integer lastSign = sign(Real(-npv_)),
                 signChanges = 0;
-        for (Size i = 0; i < leg_.size(); ++i) {
-            if (!leg_[i]->hasOccurred(settlementDate_,
-                                      includeSettlementDateFlows_) &&
-                !leg_[i]->tradingExCoupon(settlementDate_)) {
-                Integer thisSign = sign(leg_[i]->amount());
+        for (const auto& i : leg_) {
+            if (!i->hasOccurred(settlementDate_, includeSettlementDateFlows_) &&
+                !i->tradingExCoupon(settlementDate_)) {
+                Integer thisSign = sign(i->amount());
                 if (lastSign * thisSign < 0) // sign change
                     signChanges++;
 
@@ -828,7 +953,7 @@ namespace QuantLib {
 
     Real CashFlows::npv(const Leg& leg,
                         const InterestRate& y,
-                        bool includeSettlementDateFlows,
+                        const std::optional<bool>& includeSettlementDateFlows,
                         Date settlementDate,
                         Date npvDate) {
 
@@ -841,7 +966,7 @@ namespace QuantLib {
         if (npvDate == Date())
             npvDate = settlementDate;
 
-#if defined(QL_EXTRA_SAFETY_CHECKS)
+#ifdef QL_EXTRA_SAFETY_CHECKS
         QL_REQUIRE(std::adjacent_find(leg.begin(), leg.end(),
                                       CashFlowLater()) == leg.end(),
                    "cashflows must be sorted in ascending order w.r.t. their payment dates");
@@ -851,21 +976,28 @@ namespace QuantLib {
         DiscountFactor discount = 1.0;
         Date lastDate = npvDate;
         const DayCounter& dc = y.dayCounter();
-        for (Size i=0; i<leg.size(); ++i) {
-            if (leg[i]->hasOccurred(settlementDate,
-                                    includeSettlementDateFlows))
+        bool inFirstPeriod = true;
+
+        auto [y_main, y_exception] = stepwiseYields(y);
+
+        for (const auto& cashFlow : leg) {
+            if (cashFlow->hasOccurred(settlementDate,
+                                      includeSettlementDateFlows))
                 continue;
 
-            Real amount = leg[i]->amount();
-            if (leg[i]->tradingExCoupon(settlementDate)) {
+            Real amount = cashFlow->amount();
+            if (cashFlow->tradingExCoupon(settlementDate))
                 amount = 0.0;
-            }
 
-            DiscountFactor b = y.discountFactor(getStepwiseDiscountTime(leg[i], dc, npvDate, lastDate));
-            discount *= b;
-            lastDate = leg[i]->date();
+            const InterestRate& y_i = choose(y_main, y_exception, y.compounding(),
+                                             inFirstPeriod, cashFlow->date(), leg.back()->date());
 
+            const Time dt = getStepwiseDiscountTime(cashFlow, dc, npvDate, lastDate);
+            discount *= y_i.discountFactor(dt);
             npv += amount * discount;
+
+            lastDate = cashFlow->date();
+            inFirstPeriod = false;
         }
 
         return npv;
@@ -876,7 +1008,7 @@ namespace QuantLib {
                         const DayCounter& dc,
                         Compounding comp,
                         Frequency freq,
-                        bool includeSettlementDateFlows,
+                        const std::optional<bool>& includeSettlementDateFlows,
                         Date settlementDate,
                         Date npvDate) {
         return npv(leg, InterestRate(yield, dc, comp, freq),
@@ -886,7 +1018,7 @@ namespace QuantLib {
 
     Real CashFlows::bps(const Leg& leg,
                         const InterestRate& yield,
-                        bool includeSettlementDateFlows,
+                        const std::optional<bool>& includeSettlementDateFlows,
                         Date settlementDate,
                         Date npvDate) {
 
@@ -899,11 +1031,32 @@ namespace QuantLib {
         if (npvDate == Date())
             npvDate = settlementDate;
 
-        FlatForward flatRate(settlementDate, yield.rate(), yield.dayCounter(),
-                             yield.compounding(), yield.frequency());
-        return bps(leg, flatRate,
-                   includeSettlementDateFlows,
-                   settlementDate, npvDate);
+        Real bps = 0.0;
+        DiscountFactor discount = 1.0;
+        Date lastDate = npvDate;
+        const DayCounter& dc = yield.dayCounter();
+        bool inFirstPeriod = true;
+
+        auto [y_main, y_exception] = stepwiseYields(yield);
+
+        for (const auto& cashFlow : leg) {
+            if (cashFlow->hasOccurred(settlementDate, includeSettlementDateFlows))
+                continue;
+            ext::shared_ptr<Coupon> coupon = coupon_cast(cashFlow);
+            if (!coupon)
+                continue;
+
+            const InterestRate& y_i = choose(y_main, y_exception, yield.compounding(),
+                                             inFirstPeriod, cashFlow->date(), leg.back()->date());
+
+            const Time dt = getStepwiseDiscountTime(cashFlow, dc, npvDate, lastDate);
+            discount *= y_i.discountFactor(dt);
+            bps += coupon->nominal() * coupon->accrualPeriod() * discount;
+            lastDate = cashFlow->date();
+            inFirstPeriod = false;
+        }
+
+        return basisPoint_ * bps;
     }
 
     Real CashFlows::bps(const Leg& leg,
@@ -911,7 +1064,7 @@ namespace QuantLib {
                         const DayCounter& dc,
                         Compounding comp,
                         Frequency freq,
-                        bool includeSettlementDateFlows,
+                        const std::optional<bool>& includeSettlementDateFlows,
                         Date settlementDate,
                         Date npvDate) {
         return bps(leg, InterestRate(yield, dc, comp, freq),
@@ -924,7 +1077,7 @@ namespace QuantLib {
                           const DayCounter& dayCounter,
                           Compounding compounding,
                           Frequency frequency,
-                          bool includeSettlementDateFlows,
+                          const std::optional<bool>& includeSettlementDateFlows,
                           Date settlementDate,
                           Date npvDate,
                           Real accuracy,
@@ -943,7 +1096,7 @@ namespace QuantLib {
     Time CashFlows::duration(const Leg& leg,
                              const InterestRate& rate,
                              Duration::Type type,
-                             bool includeSettlementDateFlows,
+                             const std::optional<bool>& includeSettlementDateFlows,
                              Date settlementDate,
                              Date npvDate) {
 
@@ -980,7 +1133,7 @@ namespace QuantLib {
                              Compounding comp,
                              Frequency freq,
                              Duration::Type type,
-                             bool includeSettlementDateFlows,
+                             const std::optional<bool>& includeSettlementDateFlows,
                              Date settlementDate,
                              Date npvDate) {
         return duration(leg, InterestRate(yield, dc, comp, freq),
@@ -991,7 +1144,7 @@ namespace QuantLib {
 
     Real CashFlows::convexity(const Leg& leg,
                               const InterestRate& y,
-                              bool includeSettlementDateFlows,
+                              const std::optional<bool>& includeSettlementDateFlows,
                               Date settlementDate,
                               Date npvDate) {
         if (leg.empty())
@@ -1003,61 +1156,13 @@ namespace QuantLib {
         if (npvDate == Date())
             npvDate = settlementDate;
 
-        const DayCounter& dc = y.dayCounter();
-
-        Real P = 0.0;
-        Time t = 0.0;
-        Real d2Pdy2 = 0.0;
-        Rate r = y.rate();
-        Natural N = y.frequency();
-        Date lastDate = npvDate;
-        for (Size i=0; i<leg.size(); ++i) {
-            if (leg[i]->hasOccurred(settlementDate,
-                                        includeSettlementDateFlows))
-                continue;
-            
-            Real c = leg[i]->amount();
-            if (leg[i]->tradingExCoupon(settlementDate)) {
-                c = 0.0;
-            }
-
-            t += getStepwiseDiscountTime(leg[i], dc, npvDate, lastDate);
-            DiscountFactor B = y.discountFactor(t);
-            P += c * B;
-            switch (y.compounding()) {
-              case Simple:
-                d2Pdy2 += c * 2.0*B*B*B*t*t;
-                break;
-              case Compounded:
-                d2Pdy2 += c * B*t*(N*t+1)/(N*(1+r/N)*(1+r/N));
-                break;
-              case Continuous:
-                d2Pdy2 += c * B*t*t;
-                break;
-              case SimpleThenCompounded:
-                if (t<=1.0/N)
-                    d2Pdy2 += c * 2.0*B*B*B*t*t;
-                else
-                    d2Pdy2 += c * B*t*(N*t+1)/(N*(1+r/N)*(1+r/N));
-                break;
-              case CompoundedThenSimple:
-                if (t>1.0/N)
-                    d2Pdy2 += c * 2.0*B*B*B*t*t;
-                else
-                    d2Pdy2 += c * B*t*(N*t+1)/(N*(1+r/N)*(1+r/N));
-                break;
-              default:
-                QL_FAIL("unknown compounding convention (" <<
-                        Integer(y.compounding()) << ")");
-            }
-            lastDate = leg[i]->date();
-        }
-
-        if (P == 0.0)
+        const CashFlowResults results = cashFlowResults(leg, y, includeSettlementDateFlows,
+                                                        settlementDate, npvDate, true, true, false);
+        if (results.npv == 0.0)
             // no cashflows
             return 0.0;
 
-        return d2Pdy2/P;
+        return results.secondDerivative / results.npv;
     }
 
 
@@ -1066,7 +1171,7 @@ namespace QuantLib {
                               const DayCounter& dc,
                               Compounding comp,
                               Frequency freq,
-                              bool includeSettlementDateFlows,
+                              const std::optional<bool>& includeSettlementDateFlows,
                               Date settlementDate,
                               Date npvDate) {
         return convexity(leg, InterestRate(yield, dc, comp, freq),
@@ -1076,7 +1181,7 @@ namespace QuantLib {
 
     Real CashFlows::basisPointValue(const Leg& leg,
                                     const InterestRate& y,
-                                    bool includeSettlementDateFlows,
+                                    const std::optional<bool>& includeSettlementDateFlows,
                                     Date settlementDate,
                                     Date npvDate) {
         if (leg.empty())
@@ -1099,7 +1204,7 @@ namespace QuantLib {
                                               includeSettlementDateFlows,
                                               settlementDate, npvDate);
         Real delta = -modifiedDuration*npv;
-        Real gamma = (convexity/100.0)*npv;
+        Real gamma = convexity*npv;
 
         Real shift = 0.0001;
         delta *= shift;
@@ -1113,7 +1218,7 @@ namespace QuantLib {
                                     const DayCounter& dc,
                                     Compounding comp,
                                     Frequency freq,
-                                    bool includeSettlementDateFlows,
+                                    const std::optional<bool>& includeSettlementDateFlows,
                                     Date settlementDate,
                                     Date npvDate) {
         return basisPointValue(leg, InterestRate(yield, dc, comp, freq),
@@ -1123,7 +1228,7 @@ namespace QuantLib {
 
     Real CashFlows::yieldValueBasisPoint(const Leg& leg,
                                          const InterestRate& y,
-                                         bool includeSettlementDateFlows,
+                                         const std::optional<bool>& includeSettlementDateFlows,
                                          Date settlementDate,
                                          Date npvDate) {
         if (leg.empty())
@@ -1152,7 +1257,7 @@ namespace QuantLib {
                                          const DayCounter& dc,
                                          Compounding comp,
                                          Frequency freq,
-                                         bool includeSettlementDateFlows,
+                                         const std::optional<bool>& includeSettlementDateFlows,
                                          Date settlementDate,
                                          Date npvDate) {
         return yieldValueBasisPoint(leg, InterestRate(yield, dc, comp, freq),
@@ -1161,62 +1266,12 @@ namespace QuantLib {
     }
 
     // Z-spread utility functions
-    namespace {
-
-        class ZSpreadFinder {
-          public:
-            ZSpreadFinder(const Leg& leg,
-                          const ext::shared_ptr<YieldTermStructure>& discountCurve,
-                          Real npv,
-                          const DayCounter& dc,
-                          Compounding comp,
-                          Frequency freq,
-                          bool includeSettlementDateFlows,
-                          Date settlementDate,
-                          Date npvDate)
-            : leg_(leg), npv_(npv), zSpread_(new SimpleQuote(0.0)),
-              curve_(Handle<YieldTermStructure>(discountCurve),
-                     Handle<Quote>(zSpread_), comp, freq, dc),
-              includeSettlementDateFlows_(includeSettlementDateFlows),
-              settlementDate_(settlementDate),
-              npvDate_(npvDate) {
-
-                if (settlementDate_ == Date())
-                    settlementDate_ = Settings::instance().evaluationDate();
-
-                if (npvDate_ == Date())
-                    npvDate_ = settlementDate_;
-
-                // if the discount curve allows extrapolation, let's
-                // the spreaded curve do too.
-                curve_.enableExtrapolation(
-                                  discountCurve->allowsExtrapolation());
-            }
-            Real operator()(Rate zSpread) const {
-                zSpread_->setValue(zSpread);
-                Real NPV = CashFlows::npv(leg_, curve_,
-                                          includeSettlementDateFlows_,
-                                          settlementDate_, npvDate_);
-                return npv_ - NPV;
-            }
-          private:
-            const Leg& leg_;
-            Real npv_;
-            ext::shared_ptr<SimpleQuote> zSpread_;
-            ZeroSpreadedTermStructure curve_;
-            bool includeSettlementDateFlows_;
-            Date settlementDate_, npvDate_;
-        };
-
-    } // anonymous namespace ends here
-
     Real CashFlows::npv(const Leg& leg,
                         const ext::shared_ptr<YieldTermStructure>& discountCurve,
                         Spread zSpread,
-                        const DayCounter& dc,
                         Compounding comp,
                         Frequency freq,
-                        bool includeSettlementDateFlows,
+                        const std::optional<bool>& includeSettlementDateFlows,
                         Date settlementDate,
                         Date npvDate) {
 
@@ -1235,22 +1290,32 @@ namespace QuantLib {
 
         ZeroSpreadedTermStructure spreadedCurve(discountCurveHandle,
                                                 zSpreadQuoteHandle,
-                                                comp, freq, dc);
-
-        spreadedCurve.enableExtrapolation(discountCurveHandle->allowsExtrapolation());
+                                                comp, freq);
 
         return npv(leg, spreadedCurve,
                    includeSettlementDateFlows,
                    settlementDate, npvDate);
     }
 
+    Real CashFlows::npv(const Leg& leg,
+                        const ext::shared_ptr<YieldTermStructure>& discountCurve,
+                        Spread zSpread,
+                        const DayCounter&,
+                        Compounding comp,
+                        Frequency freq,
+                        const std::optional<bool>& includeSettlementDateFlows,
+                        Date settlementDate,
+                        Date npvDate) {
+        return CashFlows::npv(leg, discountCurve, zSpread, comp, freq,
+                              includeSettlementDateFlows, settlementDate, npvDate);
+    }
+
     Spread CashFlows::zSpread(const Leg& leg,
                               Real npv,
                               const ext::shared_ptr<YieldTermStructure>& discount,
-                              const DayCounter& dayCounter,
                               Compounding compounding,
                               Frequency frequency,
-                              bool includeSettlementDateFlows,
+                              const std::optional<bool>& includeSettlementDateFlows,
                               Date settlementDate,
                               Date npvDate,
                               Real accuracy,
@@ -1263,15 +1328,40 @@ namespace QuantLib {
         if (npvDate == Date())
             npvDate = settlementDate;
 
+        auto zSpreadQuote = ext::make_shared<SimpleQuote>();
+        ZeroSpreadedTermStructure spreadedCurve(Handle<YieldTermStructure>(discount),
+                                                Handle<Quote>(zSpreadQuote),
+                                                compounding,
+                                                frequency);
+        auto objFunction = [&](Rate zSpread) -> Real {
+            zSpreadQuote->setValue(zSpread);
+            Real NPV = CashFlows::npv(leg, spreadedCurve,
+                                      includeSettlementDateFlows,
+                                      settlementDate, npvDate);
+            return npv - NPV;
+        };
+
         Brent solver;
         solver.setMaxEvaluations(maxIterations);
-        ZSpreadFinder objFunction(leg,
-                                  discount,
-                                  npv,
-                                  dayCounter, compounding, frequency, includeSettlementDateFlows,
-                                  settlementDate, npvDate);
         Real step = 0.01;
         return solver.solve(objFunction, accuracy, guess, step);
+    }
+
+    Spread CashFlows::zSpread(const Leg& leg,
+                              Real npv,
+                              const ext::shared_ptr<YieldTermStructure>& discount,
+                              const DayCounter&,
+                              Compounding compounding,
+                              Frequency frequency,
+                              const std::optional<bool>& includeSettlementDateFlows,
+                              Date settlementDate,
+                              Date npvDate,
+                              Real accuracy,
+                              Size maxIterations,
+                              Rate guess) {
+        return CashFlows::zSpread(leg, npv, discount, compounding, frequency,
+                                  includeSettlementDateFlows, settlementDate, npvDate,
+                                  accuracy, maxIterations, guess);
     }
 
 }

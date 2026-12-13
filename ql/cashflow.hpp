@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -27,28 +27,35 @@
 
 #include <ql/event.hpp>
 #include <ql/math/comparison.hpp>
+#include <ql/optional.hpp>
+#include <ql/patterns/lazyobject.hpp>
 #include <vector>
 
 namespace QuantLib {
+
+    class Coupon;
 
     //! Base class for cash flows
     /*! This class is purely virtual and acts as a base class for the
         actual cash flow implementations.
     */
-    class CashFlow : public Event {
+    class CashFlow : public Event, public LazyObject {
       public:
-        virtual ~CashFlow() {}
+        ~CashFlow() override = default;
         //! \name Event interface
         //@{
         //! \note This is inherited from the event class
-        virtual Date date() const = 0;
+        Date date() const override = 0;
         //! returns true if an event has already occurred before a date
         /*! overloads Event::hasOccurred in order to take
             Settings::includeTodaysCashflows in account
         */
-        bool hasOccurred(
-                    const Date& refDate = Date(),
-                    boost::optional<bool> includeRefDate = boost::none) const;
+        bool hasOccurred(const Date& refDate = Date(),
+                         std::optional<bool> includeRefDate = std::nullopt) const override;
+        //@}
+        //! \name LazyObject interface
+        //@{
+        void performCalculations() const override {}
         //@}
         //! \name CashFlow interface
         //@{
@@ -58,15 +65,18 @@ namespace QuantLib {
         */
         virtual Real amount() const = 0;
         //! returns the date that the cash flow trades exCoupon
-        virtual Date exCouponDate() const {return Date();};
+        virtual Date exCouponDate() const { return {}; };
         //! returns true if the cashflow is trading ex-coupon on the refDate
         bool tradingExCoupon(const Date& refDate = Date()) const;
-
         //@}
         //! \name Visitability
         //@{
-        virtual void accept(AcyclicVisitor&);
+        void accept(AcyclicVisitor&) override;
         //@}
+      private:
+        friend ext::shared_ptr<Coupon> coupon_cast(const ext::shared_ptr<CashFlow>&);
+        //! returns true if the cashflow is a coupon
+        virtual bool isCoupon() const { return false; }
     };
 
     //! Sequence of cash-flows
@@ -74,10 +84,6 @@ namespace QuantLib {
 
     template <>
     struct earlier_than<CashFlow> {
-        typedef CashFlow first_argument_type;
-        typedef CashFlow second_argument_type;
-        typedef bool result_type;
-
         bool operator()(const CashFlow& c1,
                         const CashFlow& c2) const {
             return c1.date() < c2.date();

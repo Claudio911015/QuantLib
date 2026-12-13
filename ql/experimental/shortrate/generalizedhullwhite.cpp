@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -19,11 +19,13 @@
 */
 
 #include <ql/experimental/shortrate/generalizedhullwhite.hpp>
-#include <ql/math/interpolations/backwardflatinterpolation.hpp>
-#include <ql/methods/lattices/trinomialtree.hpp>
-#include <ql/math/solvers1d/brent.hpp>
-#include <ql/pricingengines/blackformula.hpp>
 #include <ql/math/integrals/simpsonintegral.hpp>
+#include <ql/math/interpolations/backwardflatinterpolation.hpp>
+#include <ql/math/solvers1d/brent.hpp>
+#include <ql/methods/lattices/trinomialtree.hpp>
+#include <ql/pricingengines/blackformula.hpp>
+#include <ql/shared_ptr.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -48,15 +50,15 @@ namespace QuantLib {
     */
     class GeneralizedHullWhite::Helper {
       public:
-        Helper(const Size i, const Real xMin, const Real dx,
+        Helper(const Size i,
+               const Real xMin,
+               const Real dx,
                const Real discountBondPrice,
                const ext::shared_ptr<ShortRateTree>& tree,
-               const ext::function<Real(Real)>& fInv)
-        : size_(tree->size(i)),
-          dt_(tree->timeGrid().dt(i)),
-          xMin_(xMin), dx_(dx),
-          statePrices_(tree->statePrices(i)),
-          discountBondPrice_(discountBondPrice), fInverse_(fInv) {}
+               std::function<Real(Real)> fInv)
+        : size_(tree->size(i)), dt_(tree->timeGrid().dt(i)), xMin_(xMin), dx_(dx),
+          statePrices_(tree->statePrices(i)), discountBondPrice_(discountBondPrice),
+          fInverse_(std::move(fInv)) {}
 
         Real operator()(const Real theta) const {
             Real value = discountBondPrice_;
@@ -75,7 +77,7 @@ namespace QuantLib {
         Real xMin_, dx_;
         const Array& statePrices_;
         Real discountBondPrice_;
-        ext::function<Real(Real)> fInverse_;
+        std::function<Real(Real)> fInverse_;
     };
 
     GeneralizedHullWhite::GeneralizedHullWhite(
@@ -84,8 +86,8 @@ namespace QuantLib {
         const std::vector<Date>& volstructure,
         const std::vector<Real>& speed,
         const std::vector<Real>& vol,
-        const ext::function<Real(Real)>& f,
-        const ext::function<Real(Real)>& fInverse)
+        const std::function<Real(Real)>& f,
+        const std::function<Real(Real)>& fInverse)
     : OneFactorAffineModel(2), TermStructureConsistentModel(yieldtermStructure),
       speedstructure_(speedstructure),
       volstructure_(volstructure),
@@ -213,8 +215,8 @@ namespace QuantLib {
         TermStructureFittingParameter phi(termStructure());
         ext::shared_ptr<ShortRateDynamics> numericDynamics(
             new Dynamics(phi, speed(), vol(), f_, fInverse_));
-        ext::shared_ptr<TrinomialTree> trinomial(
-            new TrinomialTree(numericDynamics->process(), grid));
+        auto trinomial = ext::make_shared<TrinomialTree>(
+            numericDynamics->process(), grid);
         ext::shared_ptr<ShortRateTree> numericTree(
             new ShortRateTree(trinomial, numericDynamics, grid));
         typedef TermStructureFittingParameter::NumericalImpl NumericalImpl;
@@ -238,14 +240,6 @@ namespace QuantLib {
         }
 
         return numericTree;
-    }
-
-    ext::function<Real (Time)> GeneralizedHullWhite::speed() const {
-        return speed_;
-    }
-
-    ext::function<Real (Time)> GeneralizedHullWhite::vol() const {
-        return vol_;
     }
 
     //! vector to pass to 'calibrate' to fit only volatility

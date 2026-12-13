@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -49,7 +49,7 @@ namespace QuantLib {
         //! abstract base class for 2-D interpolation implementations
         class Impl {
           public:
-            virtual ~Impl() {}
+            virtual ~Impl() = default;
             virtual void calculate() = 0;
             virtual Real xMin() const = 0;
             virtual Real xMax() const = 0;
@@ -65,9 +65,6 @@ namespace QuantLib {
         };
         ext::shared_ptr<Impl> impl_;
       public:
-        typedef Real first_argument_type;
-        typedef Real second_argument_type;
-        typedef Real result_type;
         //! basic template implementation
         template <class I1, class I2, class M>
         class templateImpl : public Impl {
@@ -84,29 +81,15 @@ namespace QuantLib {
                            "not enough y points to interpolate: at least 2 "
                            "required, " << yEnd_-yBegin_ << " provided");
             }
-            Real xMin() const {
-                return *xBegin_;
-            }
-            Real xMax() const {
-                return *(xEnd_-1);
-            }
-            std::vector<Real> xValues() const {
-                return std::vector<Real>(xBegin_,xEnd_);
-            }
-            Real yMin() const {
-                return *yBegin_;
-            }
-            Real yMax() const {
-                return *(yEnd_-1);
-            }
-            std::vector<Real> yValues() const {
-                return std::vector<Real>(yBegin_,yEnd_);
-            }
-            const Matrix& zData() const {
-                return zData_;
-            }
-            bool isInRange(Real x, Real y) const {
-                #if defined(QL_EXTRA_SAFETY_CHECKS)
+            Real xMin() const override { return *xBegin_; }
+            Real xMax() const override { return *(xEnd_ - 1); }
+            std::vector<Real> xValues() const override { return std::vector<Real>(xBegin_, xEnd_); }
+            Real yMin() const override { return *yBegin_; }
+            Real yMax() const override { return *(yEnd_ - 1); }
+            std::vector<Real> yValues() const override { return std::vector<Real>(yBegin_, yEnd_); }
+            const Matrix& zData() const override { return zData_; }
+            bool isInRange(Real x, Real y) const override {
+#ifdef QL_EXTRA_SAFETY_CHECKS
                 for (I1 i=xBegin_, j=xBegin_+1; j!=xEnd_; ++i, ++j)
                     QL_REQUIRE(*j > *i, "unsorted x values");
                 #endif
@@ -116,16 +99,17 @@ namespace QuantLib {
                                   close(x,x2);
                 if (!xIsInrange) return false;
 
-                #if defined(QL_EXTRA_SAFETY_CHECKS)
+                #ifdef QL_EXTRA_SAFETY_CHECKS
                 for (I2 k=yBegin_, l=yBegin_+1; l!=yEnd_; ++k, ++l)
                     QL_REQUIRE(*l > *k, "unsorted y values");
                 #endif
                 Real y1 = yMin(), y2 = yMax();
                 return (y >= y1 && y <= y2) || close(y,y1) || close(y,y2);
             }
+
           protected:
-            Size locateX(Real x) const {
-                #if defined(QL_EXTRA_SAFETY_CHECKS)
+            Size locateX(Real x) const override {
+#ifdef QL_EXTRA_SAFETY_CHECKS
                 for (I1 i=xBegin_, j=xBegin_+1; j!=xEnd_; ++i, ++j)
                     QL_REQUIRE(*j > *i, "unsorted x values");
                 #endif
@@ -136,8 +120,8 @@ namespace QuantLib {
                 else
                     return std::upper_bound(xBegin_,xEnd_-1,x)-xBegin_-1;
             }
-            Size locateY(Real y) const {
-                #if defined(QL_EXTRA_SAFETY_CHECKS)
+            Size locateY(Real y) const override {
+#ifdef QL_EXTRA_SAFETY_CHECKS
                 for (I2 k=yBegin_, l=yBegin_+1; l!=yEnd_; ++k, ++l)
                     QL_REQUIRE(*l > *k, "unsorted y values");
                 #endif
@@ -152,8 +136,8 @@ namespace QuantLib {
             I2 yBegin_, yEnd_;
             const M& zData_;
         };
-      public:
-        Interpolation2D() {}
+
+        Interpolation2D() = default;
         Real operator()(Real x, Real y,
                         bool allowExtrapolation = false) const {
             checkRange(x,y,allowExtrapolation);

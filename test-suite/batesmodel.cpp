@@ -11,15 +11,16 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "batesmodel.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/shared_ptr.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/processes/batesprocess.hpp>
 #include <ql/processes/merton76process.hpp>
@@ -42,31 +43,53 @@
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
-namespace {
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
-    Real getCalibrationError(
-               std::vector<ext::shared_ptr<BlackCalibrationHelper> > & options) {
-        Real sse = 0;
-        for (Size i = 0; i < options.size(); ++i) {
-            const Real diff = options[i]->calibrationError()*100.0;
-            sse += diff*diff;
-        }
-        return sse;
+BOOST_AUTO_TEST_SUITE(BatesModelTests)
+
+Real getCalibrationError(std::vector<ext::shared_ptr<BlackCalibrationHelper> > & options) {
+    Real sse = 0;
+    for (auto& option : options) {
+        const Real diff = option->calibrationError() * 100.0;
+        sse += diff*diff;
     }
-
+    return sse;
 }
 
+struct HestonModelData {
+    const char* const name;
+    Real v0;
+    Real kappa;
+    Real theta;
+    Real sigma;
+    Real rho;
+    Real r;
+    Real q;
+};
 
-void BatesModelTest::testAnalyticVsBlack() {
+HestonModelData hestonModels[] = {
+    // ADI finite difference schemes for option pricing in the
+    // Heston model with correlation, K.J. in t'Hout and S. Foulon,
+    {"'t Hout case 1", 0.04, 1.5, 0.04, 0.3, -0.9, 0.025, 0.0},
+    // Efficient numerical methods for pricing American options under
+    // stochastic volatility, Samuli Ikonen and Jari Toivanen,
+    {"Ikonen-Toivanen", 0.0625, 5, 0.16, 0.9, 0.1, 0.1, 0.0},
+    // Not-so-complex logarithms in the Heston model,
+    // Christian Kahl and Peter Jäckel
+    {"Kahl-Jaeckel", 0.16, 1.0, 0.16, 2.0, -0.8, 0.0, 0.0},
+    // self defined test cases
+    {"Equity case", 0.07, 2.0, 0.04, 0.55, -0.8, 0.03, 0.035 },
+};
+
+
+BOOST_AUTO_TEST_CASE(testAnalyticVsBlack) {
 
     BOOST_TEST_MESSAGE("Testing analytic Bates engine against Black formula...");
-
-    SavedSettings backup;
 
     Date settlementDate = Date::todaysDate();
     Settings::instance().evaluationDate() = settlementDate;
 
-    DayCounter dayCounter = ActualActual();
+    DayCounter dayCounter = ActualActual(ActualActual::ISDA);
     Date exerciseDate = settlementDate + 6*Months;
 
     ext::shared_ptr<StrikedTypePayoff> payoff(
@@ -93,9 +116,9 @@ void BatesModelTest::testAnalyticVsBlack() {
 
     VanillaOption option(payoff, exercise);
 
-    ext::shared_ptr<BatesProcess> process(
-        new BatesProcess(riskFreeTS, dividendTS, s0, v0, 
-                         kappa, theta, sigma, rho, lambda, nu, delta));
+    auto process = ext::make_shared<BatesProcess>(
+        riskFreeTS, dividendTS, s0, v0, 
+                         kappa, theta, sigma, rho, lambda, nu, delta);
 
     ext::shared_ptr<PricingEngine> engine(new BatesEngine(
         ext::make_shared<BatesModel>(process), 64));
@@ -169,17 +192,14 @@ void BatesModelTest::testAnalyticVsBlack() {
     }
 }
 
-
-void BatesModelTest::testAnalyticAndMcVsJumpDiffusion() {
+BOOST_AUTO_TEST_CASE(testAnalyticAndMcVsJumpDiffusion) {
 
     BOOST_TEST_MESSAGE("Testing analytic Bates engine against Merton-76 engine...");
-
-    SavedSettings backup;
 
     Date settlementDate = Date::todaysDate();
     Settings::instance().evaluationDate() = settlementDate;
 
-    DayCounter dayCounter = ActualActual();
+    DayCounter dayCounter = ActualActual(ActualActual::ISDA);
 
     ext::shared_ptr<StrikedTypePayoff> payoff(
                                      new PlainVanillaPayoff(Option::Put, 95));
@@ -189,9 +209,8 @@ void BatesModelTest::testAnalyticAndMcVsJumpDiffusion() {
     Handle<Quote> s0(ext::shared_ptr<Quote>(new SimpleQuote(100)));
 
     Real v0 = 0.0433;
-    // FLOATING_POINT_EXCEPTION
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(std::sqrt(v0)));
-    ext::shared_ptr<BlackVolTermStructure> volTS =
+    auto vol = ext::make_shared<SimpleQuote>(std::sqrt(v0));
+    auto volTS =
         flatVol(settlementDate, vol, dayCounter);
 
     const Real kappa = 0.5;
@@ -199,13 +218,13 @@ void BatesModelTest::testAnalyticAndMcVsJumpDiffusion() {
     const Real sigma = 1.0e-4;
     const Real rho = 0.0;
 
-    ext::shared_ptr<SimpleQuote> jumpIntensity(new SimpleQuote(2));
-    ext::shared_ptr<SimpleQuote> meanLogJump(new SimpleQuote(-0.2));
-    ext::shared_ptr<SimpleQuote> jumpVol(new SimpleQuote(0.2));
+    auto jumpIntensity = ext::make_shared<SimpleQuote>(2);
+    auto meanLogJump = ext::make_shared<SimpleQuote>(-0.2);
+    auto jumpVol = ext::make_shared<SimpleQuote>(0.2);
 
-    ext::shared_ptr<BatesProcess> batesProcess(new BatesProcess(
+    auto batesProcess = ext::make_shared<BatesProcess>(
         riskFreeTS, dividendTS, s0, v0, kappa, theta, sigma, rho,
-        jumpIntensity->value(), meanLogJump->value(), jumpVol->value()));
+        jumpIntensity->value(), meanLogJump->value(), jumpVol->value());
 
     ext::shared_ptr<Merton76Process> mertonProcess(
         new Merton76Process(s0, dividendTS, riskFreeTS,
@@ -270,65 +289,30 @@ void BatesModelTest::testAnalyticAndMcVsJumpDiffusion() {
     }
 }
 
-namespace {
-    struct HestonModelData {
-        const char* const name;
-        Real v0;
-        Real kappa;
-        Real theta;
-        Real sigma;
-        Real rho;
-        Real r;
-        Real q;
-    };
-    
-    HestonModelData hestonModels[] = {
-        // ADI finite difference schemes for option pricing in the 
-        // Heston model with correlation, K.J. in t'Hout and S. Foulon,
-        {"'t Hout case 1", 0.04, 1.5, 0.04, 0.3, -0.9, 0.025, 0.0},
-        // Efficient numerical methods for pricing American options under 
-        // stochastic volatility, Samuli Ikonen and Jari Toivanen,
-        {"Ikonen-Toivanen", 0.0625, 5, 0.16, 0.9, 0.1, 0.1, 0.0},
-        // Not-so-complex logarithms in the Heston model, 
-        // Christian Kahl and Peter Jäckel
-        {"Kahl-Jaeckel", 0.16, 1.0, 0.16, 2.0, -0.8, 0.0, 0.0},
-        // self defined test cases
-        {"Equity case", 0.07, 2.0, 0.04, 0.55, -0.8, 0.03, 0.035 },
-    };
-}
-
-void BatesModelTest::testAnalyticVsMCPricing() {
+BOOST_AUTO_TEST_CASE(testAnalyticVsMCPricing) {
     BOOST_TEST_MESSAGE("Testing analytic Bates engine against Monte-Carlo "
                        "engine...");
-
-    SavedSettings backup;
 
     Date settlementDate(30, March, 2007);
     Settings::instance().evaluationDate() = settlementDate;
 
-    DayCounter dayCounter = ActualActual();
+    DayCounter dayCounter = ActualActual(ActualActual::ISDA);
     Date exerciseDate(30, March, 2012);
 
     ext::shared_ptr<StrikedTypePayoff> payoff(
                                    new PlainVanillaPayoff(Option::Put, 100));
     ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exerciseDate));
 
-    
-    for (Size i=0; i < LENGTH(hestonModels); ++i) { 
-        Handle<YieldTermStructure> riskFreeTS(flatRate(hestonModels[i].r, 
-                                                       dayCounter));
-        Handle<YieldTermStructure> dividendTS(flatRate(hestonModels[i].q, 
-                                                       dayCounter));
+
+    for (auto& hestonModel : hestonModels) {
+        Handle<YieldTermStructure> riskFreeTS(flatRate(hestonModel.r, dayCounter));
+        Handle<YieldTermStructure> dividendTS(flatRate(hestonModel.q, dayCounter));
         Handle<Quote> s0(ext::shared_ptr<Quote>(new SimpleQuote(100)));
 
-        ext::shared_ptr<BatesProcess> batesProcess(new BatesProcess(
-                       riskFreeTS, dividendTS, s0,
-                       hestonModels[i].v0, 
-                       hestonModels[i].kappa, 
-                       hestonModels[i].theta, 
-                       hestonModels[i].sigma, 
-                       hestonModels[i].rho, 2.0, -0.2, 0.1));
-    
+        auto batesProcess = ext::make_shared<BatesProcess>(
+            riskFreeTS, dividendTS, s0, hestonModel.v0, hestonModel.kappa, hestonModel.theta,
+            hestonModel.sigma, hestonModel.rho, 2.0, -0.2, 0.1);
+
         const Real mcTolerance = 0.5;
         ext::shared_ptr<PricingEngine> mcEngine =
                 MakeMCEuropeanHestonEngine<PseudoRandom>(batesProcess)
@@ -337,7 +321,7 @@ void BatesModelTest::testAnalyticVsMCPricing() {
                 .withAbsoluteTolerance(mcTolerance)
                 .withSeed(1234);
     
-        ext::shared_ptr<BatesModel> batesModel(new BatesModel(batesProcess));    
+        auto batesModel = ext::make_shared<BatesModel>(batesProcess);    
         
         ext::shared_ptr<PricingEngine> fdEngine(
                             new FdBatesVanillaEngine(batesModel, 50, 100, 30));
@@ -359,28 +343,24 @@ void BatesModelTest::testAnalyticVsMCPricing() {
         const Real mcError = std::fabs(calculated - expected);
         if (mcError > 3*mcTolerance) {
             BOOST_FAIL("failed to reproduce Monte-Carlo price for BatesEngine"
-                       << "\n    parameter:  " << hestonModels[i].name
-                       << std::fixed << std::setprecision(8)
-                       << "\n    calculated: " << calculated
-                       << "\n    expected:   " << expected
-                       << "\n    error: "      << mcError
+                       << "\n    parameter:  " << hestonModel.name << std::fixed
+                       << std::setprecision(8) << "\n    calculated: " << calculated
+                       << "\n    expected:   " << expected << "\n    error: " << mcError
                        << "\n    tolerance:  " << mcTolerance);
         }
         const Real fdTolerance = 0.2;
         const Real fdError = std::fabs(fdCalculated - expected);
         if (fdError > fdTolerance) {
             BOOST_FAIL("failed to reproduce PIDE price for BatesEngine"
-                       << "\n    parameter:  " << hestonModels[i].name
-                       << std::fixed << std::setprecision(8)
-                       << "\n    calculated: " << fdCalculated
-                       << "\n    expected:   " << expected
-                       << "\n    error: "      << fdError
+                       << "\n    parameter:  " << hestonModel.name << std::fixed
+                       << std::setprecision(8) << "\n    calculated: " << fdCalculated
+                       << "\n    expected:   " << expected << "\n    error: " << fdError
                        << "\n    tolerance:  " << fdTolerance);
         }
     }
 }
 
-void BatesModelTest::testDAXCalibration() {
+BOOST_AUTO_TEST_CASE(testDAXCalibration) {
     /* this example is taken from A. Sepp
        Pricing European-Style Options under Jump Diffusion Processes
        with Stochstic Volatility: Applications of Fourier Transform
@@ -389,8 +369,6 @@ void BatesModelTest::testDAXCalibration() {
 
     BOOST_TEST_MESSAGE(
              "Testing Bates model calibration using DAX volatility data...");
-
-    SavedSettings backup;
 
     Date settlementDate(5, July, 2002);
     Settings::instance().evaluationDate() = settlementDate;
@@ -409,7 +387,6 @@ void BatesModelTest::testDAXCalibration() {
         dates.push_back(settlementDate + t[i]);
         rates.push_back(r[i]);
     }
-     // FLOATING_POINT_EXCEPTION
     Handle<YieldTermStructure> riskFreeTS(
                        ext::shared_ptr<YieldTermStructure>(
                                     new ZeroCurve(dates, rates, dayCounter)));
@@ -438,9 +415,7 @@ void BatesModelTest::testDAXCalibration() {
 
 
     Real v0 = 0.0433;
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(std::sqrt(v0)));
-    ext::shared_ptr<BlackVolTermStructure> volTS =
-        flatVol(settlementDate, vol, dayCounter);
+    auto vol = ext::make_shared<SimpleQuote>(std::sqrt(v0));
 
     const Real kappa = 1.0;
     const Real theta = v0;
@@ -450,11 +425,11 @@ void BatesModelTest::testDAXCalibration() {
     const Real nu = -0.1285;
     const Real delta = 0.1702;
 
-    ext::shared_ptr<BatesProcess> process(
-        new BatesProcess(riskFreeTS, dividendTS, s0, v0, 
-                         kappa, theta, sigma, rho, lambda, nu, delta));
+    auto process = ext::make_shared<BatesProcess>(
+        riskFreeTS, dividendTS, s0, v0, 
+                         kappa, theta, sigma, rho, lambda, nu, delta);
 
-    ext::shared_ptr<BatesModel> batesModel(new BatesModel(process));
+    auto batesModel = ext::make_shared<BatesModel>(process);
 
     ext::shared_ptr<PricingEngine> batesEngine(
                                             new BatesEngine(batesModel, 64));
@@ -469,7 +444,6 @@ void BatesModelTest::testDAXCalibration() {
             Period maturity((int)((t[m]+3)/7.), Weeks); // round to weeks
 
             // this is the calibration helper for the bates models
-            // FLOATING_POINT_EXCEPTION
             options.push_back(ext::shared_ptr<BlackCalibrationHelper>(
                     new HestonModelHelper(maturity, calendar,
                                           s0->value(), strike[s], vol,
@@ -481,8 +455,8 @@ void BatesModelTest::testDAXCalibration() {
 
     // check calibration engine
     LevenbergMarquardt om;
-    batesModel->calibrate(options, om,
-                          EndCriteria(400, 40, 1.0e-8, 1.0e-8, 1.0e-8));
+    batesModel->calibrate(std::vector<ext::shared_ptr<CalibrationHelper> >(options.begin(), options.end()),
+                          om, EndCriteria(400, 40, 1.0e-8, 1.0e-8, 1.0e-8));
 
     Real expected = 36.6;
     Real calculated = getCalibrationError(options);
@@ -495,9 +469,9 @@ void BatesModelTest::testDAXCalibration() {
     //check pricing of derived engines
     std::vector<ext::shared_ptr<PricingEngine> > pricingEngines;
     
-    process = ext::shared_ptr<BatesProcess>(
-        new BatesProcess(riskFreeTS, dividendTS, s0, v0, 
-                         kappa, theta, sigma, rho, 1.0, -0.1, 0.1));
+    process = ext::make_shared<BatesProcess>(
+        riskFreeTS, dividendTS, s0, v0, 
+                         kappa, theta, sigma, rho, 1.0, -0.1, 0.1);
 
     pricingEngines.push_back(ext::shared_ptr<PricingEngine>(
         new BatesDetJumpEngine(
@@ -523,8 +497,8 @@ void BatesModelTest::testDAXCalibration() {
 
     Real tolerance=0.1;
     for (Size i = 0; i < pricingEngines.size(); ++i) {
-        for (Size j = 0; j < options.size(); ++j) {
-            options[j]->setPricingEngine(pricingEngines[i]);
+        for (auto& option : options) {
+            option->setPricingEngine(pricingEngines[i]);
         }
 
         Real calculated = std::fabs(getCalibrationError(options));
@@ -535,15 +509,6 @@ void BatesModelTest::testDAXCalibration() {
     }
 }
 
-test_suite* BatesModelTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Bates model tests");
-    suite->add(QUANTLIB_TEST_CASE(&BatesModelTest::testAnalyticVsBlack));
-    suite->add(QUANTLIB_TEST_CASE(
-                        &BatesModelTest::testAnalyticAndMcVsJumpDiffusion));
-    suite->add(QUANTLIB_TEST_CASE(&BatesModelTest::testAnalyticVsMCPricing));
-    // FLOATING_POINT_EXCEPTION
-    suite->add(QUANTLIB_TEST_CASE(&BatesModelTest::testDAXCalibration));
-    return suite;
-}
+BOOST_AUTO_TEST_SUITE_END()
 
-
+BOOST_AUTO_TEST_SUITE_END()

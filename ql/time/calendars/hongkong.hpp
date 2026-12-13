@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -42,10 +42,11 @@ namespace QuantLib {
         <li>National Day, October 1st (possibly moved to Monday)</li>
         <li>Christmas, December 25th</li>
         <li>Boxing Day, December 26th</li>
+        <li>December 27th, if Christmas falls on a Saturday or Sunday</li>
         </ul>
 
         Other holidays for which no rule is given
-        (data available for 2004-2015 only:)
+        (data available for 2004-2027 only:)
         <ul>
         <li>Lunar New Year</li>
         <li>Chinese New Year</li>
@@ -62,10 +63,10 @@ namespace QuantLib {
     */
     class HongKong : public Calendar {
       private:
-        class HkexImpl : public Calendar::WesternImpl {
+        class HkexImpl final : public Calendar::WesternImpl {
           public:
-            std::string name() const { return "Hong Kong stock exchange"; }
-            bool isBusinessDay(const Date&) const;
+            std::string name() const override { return "Hong Kong stock exchange"; }
+            bool isBusinessDay(const Date&) const override;
         };
       public:
         enum Market { HKEx    //!< Hong Kong stock exchange

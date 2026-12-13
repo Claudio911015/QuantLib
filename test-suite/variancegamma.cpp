@@ -11,15 +11,16 @@ QuantLib is free software: you can redistribute it and/or modify it
 under the terms of the QuantLib license.  You should have received a
 copy of the license along with this program; if not, please email
 <quantlib-dev@lists.sf.net>. The license is also available online at
-<http://quantlib.org/license.shtml>.
+<https://www.quantlib.org/license.shtml>.
 
 This program is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "variancegamma.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/shared_ptr.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/instruments/europeanoption.hpp>
@@ -33,6 +34,11 @@ FOR A PARTICULAR PURPOSE.  See the license for more details.
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
+
+BOOST_AUTO_TEST_SUITE(VarianceGammaTests)
+
+#undef REPORT_FAILURE
 #define REPORT_FAILURE(greekName, payoff, exercise, s, q, r, today, sigma, \
     nu, theta, expected, calculated, \
     error, tolerance) \
@@ -53,31 +59,26 @@ using namespace boost::unit_test_framework;
     << "    error:            " << error << "\n" \
     << "    tolerance:        " << tolerance);
 
-namespace {
+struct VarianceGammaProcessData {
+    Real s;        // spot
+    Rate q;        // dividend
+    Rate r;        // risk-free rate
+    Real sigma;
+    Real nu;
+    Real theta;
 
-    struct VarianceGammaProcessData {
-        Real s;        // spot
-        Rate q;        // dividend
-        Rate r;        // risk-free rate
-        Real sigma;
-        Real nu;
-        Real theta;
+};
 
-    };
-
-    struct VarianceGammaOptionData {
-        Option::Type type;
-        Real strike;
-        Time t;        // time to maturity
-    };
-}
+struct VarianceGammaOptionData {
+    Option::Type type;
+    Real strike;
+    Time t;        // time to maturity
+};
 
 
-void VarianceGammaTest::testVarianceGamma() {
+BOOST_AUTO_TEST_CASE(testVarianceGamma) {
 
     BOOST_TEST_MESSAGE("Testing variance-gamma model for European options...");
-
-    SavedSettings backup;
 
     VarianceGammaProcessData processes[] = {
     //    spot,    q,    r,sigma,   nu, theta
@@ -111,7 +112,7 @@ void VarianceGammaTest::testVarianceGamma() {
         { Option::Put,  5550, 1.0}
     };
 
-    Real results[LENGTH(processes)][LENGTH(options)] = {
+    Real results[std::size(processes)][std::size(options)] = {
         {
             955.1637, 922.7529, 890.9872, 859.8739, 829.4197, 799.6303, 770.5104, 742.0640,
             714.2943, 687.2032, 660.7921, 635.0613, 610.0103, 585.6379, 561.9416, 538.9186,
@@ -129,12 +130,12 @@ void VarianceGammaTest::testVarianceGamma() {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    for (Size i=0; i<LENGTH(processes); i++) {
-        ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(processes[i].s));
-        ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(processes[i].q));
-        ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-        ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(processes[i].r));
-        ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
+    for (Size i=0; i<std::size(processes); i++) {
+        auto spot = ext::make_shared<SimpleQuote>(processes[i].s);
+        auto qRate = ext::make_shared<SimpleQuote>(processes[i].q);
+        auto qTS = flatRate(today, qRate, dc);
+        auto rRate = ext::make_shared<SimpleQuote>(processes[i].r);
+        auto rTS = flatRate(today, rRate, dc);
 
         ext::shared_ptr<VarianceGammaProcess> stochProcess(
             new VarianceGammaProcess(Handle<Quote>(spot),
@@ -149,16 +150,16 @@ void VarianceGammaTest::testVarianceGamma() {
             new VarianceGammaEngine(stochProcess));
 
         // FFT engine
-        ext::shared_ptr<FFTVarianceGammaEngine> fftEngine(
-            new FFTVarianceGammaEngine(stochProcess));
+        auto fftEngine = ext::make_shared<FFTVarianceGammaEngine>(
+            stochProcess);
 
         // which requires a list of options
         std::vector<ext::shared_ptr<Instrument> > optionList;
 
         std::vector<ext::shared_ptr<StrikedTypePayoff> > payoffs;
-        for (Size j=0; j<LENGTH(options); j++)
+        for (Size j=0; j<std::size(options); j++)
         {
-            Date exDate = today + Integer(options[j].t*360+0.5);
+            Date exDate = today + timeToDays(options[j].t);
             ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
 
             ext::shared_ptr<StrikedTypePayoff> payoff(new
@@ -166,7 +167,7 @@ void VarianceGammaTest::testVarianceGamma() {
             payoffs.push_back(payoff);
 
             // Test analytic engine
-            ext::shared_ptr<EuropeanOption> option(new EuropeanOption(payoff, exercise));
+            auto option = ext::make_shared<EuropeanOption>(payoff, exercise);
             option->setPricingEngine(analyticEngine);
 
             Real calculated = option->NPV();
@@ -186,7 +187,7 @@ void VarianceGammaTest::testVarianceGamma() {
         // Test FFT engine
         // FFT engine is extremely efficient when sent a list of options to calculate first
         fftEngine->precalculate(optionList);
-        for (Size j=0; j<LENGTH(options); j++)
+        for (Size j=0; j<std::size(options); j++)
         {
             ext::shared_ptr<VanillaOption> option = ext::static_pointer_cast<VanillaOption>(optionList[j]);
             option->setPricingEngine(fftEngine);
@@ -207,12 +208,10 @@ void VarianceGammaTest::testVarianceGamma() {
     }
 }
 
-void VarianceGammaTest::testSingularityAtZero() {
+BOOST_AUTO_TEST_CASE(testSingularityAtZero) {
 
     BOOST_TEST_MESSAGE(
         "Testing variance-gamma model integration around zero...");
-
-    SavedSettings backup;
 
     Real stock = 100;
     Real strike = 98;
@@ -222,7 +221,7 @@ void VarianceGammaTest::testSingularityAtZero() {
 
     Date valuation(1,Jan,2017);
     Date maturity(10,Jan,2017);
-    DayCounter discountCounter = Thirty360();
+    DayCounter discountCounter = Thirty360(Thirty360::BondBasis);
 
     Settings::instance().evaluationDate() = valuation;
 
@@ -237,7 +236,7 @@ void VarianceGammaTest::testSingularityAtZero() {
     Handle<YieldTermStructure> disc(
              ext::make_shared<FlatForward>(valuation,0.05,discountCounter));
     Handle<Quote> S0(ext::make_shared<SimpleQuote>(stock));
-    ext::shared_ptr<QuantLib::VarianceGammaProcess> process =
+    auto process =
         ext::make_shared<VarianceGammaProcess>(S0, dividend, disc,
                                                  sigma, kappa, mu);
 
@@ -248,11 +247,6 @@ void VarianceGammaTest::testSingularityAtZero() {
     option.NPV();
 }
 
+BOOST_AUTO_TEST_SUITE_END()
 
-test_suite* VarianceGammaTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Variance Gamma tests");
-
-    suite->add(QUANTLIB_TEST_CASE(&VarianceGammaTest::testVarianceGamma));
-    suite->add(QUANTLIB_TEST_CASE(&VarianceGammaTest::testSingularityAtZero));
-    return suite;
-}
+BOOST_AUTO_TEST_SUITE_END()

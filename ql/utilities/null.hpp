@@ -12,7 +12,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -27,58 +27,42 @@
 #define quantlib_null_hpp
 
 #include <ql/types.hpp>
-
-#if defined(__GNUC__) && (((__GNUC__ == 4) && (__GNUC_MINOR__ >= 8)) || (__GNUC__ > 4))
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-local-typedefs"
-#endif
-
-#include <boost/type_traits.hpp>
-
-#if defined(__GNUC__) && (((__GNUC__ == 4) && (__GNUC_MINOR__ >= 8)) || (__GNUC__ > 4))
-#pragma GCC diagnostic pop
-#endif
+#include <type_traits>
+#include <limits>
 
 namespace QuantLib {
 
-    //! template class providing a null value for a given type.
-    template <class Type>
-    class Null;
-
-
     namespace detail {
-
-        template <bool>
-        struct FloatingPointNull;
-
-        // null value for floating-point types
-        template <>
-        struct FloatingPointNull<true> {
-            static float nullValue() {
-                return QL_NULL_REAL;
+        template <typename T>
+        constexpr T Null() {
+            if constexpr (std::is_floating_point_v<T>) {
+                // a specific, unlikely value that should fit into any Real
+                return (std::numeric_limits<float>::max)();  // NOLINT(readability-redundant-parentheses)
+            } else if constexpr (std::is_integral_v<T>) {
+                // this should fit into any Integer
+                return (std::numeric_limits<int>::max)();    // NOLINT(readability-redundant-parentheses)
+            } else {
+                return T();
             }
-        };
-
-        // null value for integer types
-        template <>
-        struct FloatingPointNull<false> {
-            static int nullValue() {
-                return QL_NULL_INTEGER;
-            }
-        };
-
+        }
     }
 
-    // default implementation for built-in types
+    #ifdef QL_NULL_AS_FUNCTIONS
+
+    //! template function providing a null value for a given type.
+    using detail::Null;
+
+    #else
+
+    //! template class providing a null value for a given type.
     template <typename T>
     class Null {
       public:
-        Null() {}
-        operator T() const {
-            return T(detail::FloatingPointNull<
-                         boost::is_floating_point<T>::value>::nullValue());
-        }
+        constexpr Null() = default;
+        constexpr operator T() const { return detail::Null<T>(); }
     };
+
+    #endif
 
 }
 

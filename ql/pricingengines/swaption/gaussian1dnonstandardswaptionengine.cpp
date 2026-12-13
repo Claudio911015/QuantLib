@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2013 Peter Caspers
+ Copyright (C) 2026 Kyrylo Protsenko
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -18,8 +19,8 @@
 */
 
 #include <ql/pricingengines/swaption/gaussian1dnonstandardswaptionengine.hpp>
+#include <ql/cashflows/overnightindexedcoupon.hpp>
 #include <ql/rebatedexercise.hpp>
-#include <ql/utilities/disposable.hpp>
 #include <ql/time/daycounters/actualactual.hpp>
 #include <ql/quotes/simplequote.hpp>
 #include <ql/math/interpolations/cubicinterpolation.hpp>
@@ -32,6 +33,14 @@ namespace QuantLib {
     Real
     Gaussian1dNonstandardSwaptionEngine::underlyingNpv(const Date &expiry,
                                                        const Real y) const {
+        const Leg& floatingLeg = arguments_.swap->floatingLeg();
+        std::vector<ext::shared_ptr<OvernightIndexedCoupon> >
+            onCoupons(floatingLeg.size());
+        const Handle<YieldTermStructure> forwardingCurve =
+            arguments_.swap->iborIndex()->forwardingTermStructure();
+        for (Size i = 0; i < floatingLeg.size(); ++i)
+            onCoupons[i] =
+                ext::dynamic_pointer_cast<OvernightIndexedCoupon>(floatingLeg[i]);
 
         // determine the indices on both legs representing the cashflows that
         // are part of the exercise into right
@@ -56,7 +65,7 @@ namespace QuantLib {
                 model_->zerobond(arguments_.fixedPayDates[i], expiry, y,
                                  discountCurve_) *
                 (oas_.empty()
-                     ? 1.0
+                     ? Real(1.0)
                      : exp(-oas_->value() *
                            model_->termStructure()->dayCounter().yearFraction(
                                expiry, arguments_.fixedPayDates[i])));
@@ -65,21 +74,26 @@ namespace QuantLib {
         for (Size i = floatingIdx; i < arguments_.floatingResetDates.size();
              i++) {
             Real amount;
-            if (!arguments_.floatingIsRedemptionFlow[i])
+            if (!arguments_.floatingIsRedemptionFlow[i]) {
+                const Real floatingRate = onCoupons[i] != nullptr
+                    ? model_->compoundedRate(
+                          *onCoupons[i], expiry, y, forwardingCurve)
+                    : model_->forwardRate(arguments_.floatingFixingDates[i],
+                                          expiry, y,
+                                          arguments_.swap->iborIndex());
                 amount = (arguments_.floatingGearings[i] *
-                              model_->forwardRate(
-                                  arguments_.floatingFixingDates[i], expiry, y,
-                                  arguments_.swap->iborIndex()) +
+                               floatingRate +
                           arguments_.floatingSpreads[i]) *
                          arguments_.floatingAccrualTimes[i] *
                          arguments_.floatingNominal[i];
-            else
+            } else {
                 amount = arguments_.floatingCoupons[i];
+            }
             npv +=
                 amount * model_->zerobond(arguments_.floatingPayDates[i],
                                           expiry, y, discountCurve_) *
                 (oas_.empty()
-                     ? 1.0
+                     ? Real(1.0)
                      : exp(-oas_->value() *
                            model_->termStructure()->dayCounter().yearFraction(
                                expiry, arguments_.floatingPayDates[i])));
@@ -88,17 +102,17 @@ namespace QuantLib {
         return type * npv;
     }
 
-    VanillaSwap::Type
-    Gaussian1dNonstandardSwaptionEngine::underlyingType() const {
+    Swap::Type Gaussian1dNonstandardSwaptionEngine::underlyingType() const {
         return arguments_.swap->type();
     }
 
+    // NOLINTNEXTLINE(readability-const-return-type)
     const Date Gaussian1dNonstandardSwaptionEngine::underlyingLastDate() const {
         return arguments_.fixedPayDates.back();
     }
 
-    const Disposable<Array> Gaussian1dNonstandardSwaptionEngine::initialGuess(
-        const Date &expiry) const {
+    // NOLINTNEXTLINE(readability-const-return-type)
+    const Array Gaussian1dNonstandardSwaptionEngine::initialGuess(const Date &expiry) const {
 
         Size fixedIdx =
             std::upper_bound(arguments_.fixedResetDates.begin(),
@@ -157,8 +171,16 @@ namespace QuantLib {
             arguments_.exercise->dates().begin());
 
         NonstandardSwap swap = *arguments_.swap;
+        const Leg& floatingLeg = arguments_.swap->floatingLeg();
+        std::vector<ext::shared_ptr<OvernightIndexedCoupon> >
+            onCoupons(floatingLeg.size());
+        const Handle<YieldTermStructure> forwardingCurve =
+            arguments_.swap->iborIndex()->forwardingTermStructure();
+        for (Size i = 0; i < floatingLeg.size(); ++i)
+            onCoupons[i] =
+                ext::dynamic_pointer_cast<OvernightIndexedCoupon>(floatingLeg[i]);
         Option::Type type =
-            arguments_.type == VanillaSwap::Payer ? Option::Call : Option::Put;
+            arguments_.type == Swap::Payer ? Option::Call : Option::Put;
 
         Array npv0(2 * integrationPoints_ + 1, 0.0),
             npv1(2 * integrationPoints_ + 1, 0.0);
@@ -168,16 +190,16 @@ namespace QuantLib {
         // for probability computation
         std::vector<Array> npvp0, npvp1;
         if (probabilities_ != None) {
-            for (Size i = 0; i < static_cast<Size>(idx - minIdxAlive + 2); ++i) {
+            for (int i = 0; i < idx - minIdxAlive + 2; ++i) {
                 Array npvTmp0(2 * integrationPoints_ + 1, 0.0);
                 Array npvTmp1(2 * integrationPoints_ + 1, 0.0);
                 npvp0.push_back(npvTmp0);
                 npvp1.push_back(npvTmp1);
             }
         }
-        // end probabkility computation
+        // end probability computation
 
-        Date expiry1 = Null<Date>(), expiry0;
+        Date expiry1 = Date(), expiry0;
         Time expiry1Time = Null<Real>(), expiry0Time;
 
         do {
@@ -207,7 +229,7 @@ namespace QuantLib {
                 Real price = 0.0;
                 if (expiry1Time != Null<Real>()) {
                     Real zSpreadDf =
-                        oas_.empty() ? 1.0
+                        oas_.empty() ? Real(1.0)
                                      : std::exp(-oas_->value() *
                                                 (expiry1Time - expiry0Time));
                     Array yg = model_->yGrid(stddevs_, integrationPoints_,
@@ -227,7 +249,7 @@ namespace QuantLib {
                         CubicInterpolation::Lagrange, 0.0,
                         CubicInterpolation::Lagrange, 0.0);
                     for (Size i = 0; i < z.size() - 1; i++) {
-                        price += model_->gaussianShiftedPolynomialIntegral(
+                        price += Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                      0.0, payoff1.cCoefficients()[i],
                                      payoff1.bCoefficients()[i],
                                      payoff1.aCoefficients()[i], p[i], z[i],
@@ -237,18 +259,18 @@ namespace QuantLib {
                     if (extrapolatePayoff_) {
                         if (flatPayoffExtrapolation_) {
                             price +=
-                                model_->gaussianShiftedPolynomialIntegral(
+                                Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                     0.0, 0.0, 0.0, 0.0, p[z.size() - 2],
                                     z[z.size() - 2], z[z.size() - 1], 100.0) *
                                 zSpreadDf;
-                            price += model_->gaussianShiftedPolynomialIntegral(
+                            price += Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                          0.0, 0.0, 0.0, 0.0, p[0], z[0], -100.0,
                                          z[0]) *
                                      zSpreadDf;
                         } else {
                             if (type == Option::Call)
                                 price +=
-                                    model_->gaussianShiftedPolynomialIntegral(
+                                    Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                         0.0,
                                         payoff1.cCoefficients()[z.size() - 2],
                                         payoff1.bCoefficients()[z.size() - 2],
@@ -258,7 +280,7 @@ namespace QuantLib {
                                     zSpreadDf;
                             if (type == Option::Put)
                                 price +=
-                                    model_->gaussianShiftedPolynomialIntegral(
+                                    Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                         0.0, payoff1.cCoefficients()[0],
                                         payoff1.bCoefficients()[0],
                                         payoff1.aCoefficients()[0], p[0], z[0],
@@ -277,7 +299,7 @@ namespace QuantLib {
                         if (expiry1Time != Null<Real>()) {
                             Real zSpreadDf =
                                 oas_.empty()
-                                    ? 1.0
+                                    ? Real(1.0)
                                     : std::exp(-oas_->value() *
                                                (expiry1Time - expiry0Time));
                             Array yg = model_->yGrid(
@@ -298,7 +320,7 @@ namespace QuantLib {
                                 CubicInterpolation::Lagrange, 0.0);
                             for (Size i = 0; i < z.size() - 1; i++) {
                                 price +=
-                                    model_->gaussianShiftedPolynomialIntegral(
+                                    Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                         0.0, payoff1.cCoefficients()[i],
                                         payoff1.bCoefficients()[i],
                                         payoff1.aCoefficients()[i], p[i], z[i],
@@ -308,24 +330,21 @@ namespace QuantLib {
                             if (extrapolatePayoff_) {
                                 if (flatPayoffExtrapolation_) {
                                     price +=
-                                        model_
-                                            ->gaussianShiftedPolynomialIntegral(
+                                        Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                                   0.0, 0.0, 0.0, 0.0,
                                                   p[z.size() - 2],
                                                   z[z.size() - 2],
                                                   z[z.size() - 1], 100.0) *
                                         zSpreadDf;
                                     price +=
-                                        model_
-                                            ->gaussianShiftedPolynomialIntegral(
+                                        Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                                   0.0, 0.0, 0.0, 0.0, p[0],
                                                   z[0], -100.0, z[0]) *
                                         zSpreadDf;
                                 } else {
                                     if (type == Option::Call)
                                         price +=
-                                            model_
-                                                ->gaussianShiftedPolynomialIntegral(
+                                            Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                                       0.0,
                                                       payoff1.cCoefficients()
                                                           [z.size() - 2],
@@ -339,8 +358,7 @@ namespace QuantLib {
                                             zSpreadDf;
                                     if (type == Option::Put)
                                         price +=
-                                            model_
-                                                ->gaussianShiftedPolynomialIntegral(
+                                            Gaussian1dModel::gaussianShiftedPolynomialIntegral(
                                                       0.0,
                                                       payoff1
                                                           .cCoefficients()[0],
@@ -366,7 +384,7 @@ namespace QuantLib {
                          l++) {
                         Real zSpreadDf =
                             oas_.empty()
-                                ? 1.0
+                                ? Real(1.0)
                                 : std::exp(
                                       -oas_->value() *
                                       (model_->termStructure()
@@ -376,17 +394,22 @@ namespace QuantLib {
                                                 arguments_
                                                     .floatingPayDates[l])));
                         Real amount;
-                        if (arguments_.floatingIsRedemptionFlow[l])
+                        if (arguments_.floatingIsRedemptionFlow[l]) {
                             amount = arguments_.floatingCoupons[l];
-                        else
+                        } else {
+                            const Real floatingRate = onCoupons[l] != nullptr
+                                ? model_->compoundedRate(
+                                      *onCoupons[l], expiry0, z[k],
+                                      forwardingCurve)
+                                : model_->forwardRate(
+                                      arguments_.floatingFixingDates[l], expiry0,
+                                      z[k], arguments_.swap->iborIndex());
                             amount = arguments_.floatingNominal[l] *
                                      arguments_.floatingAccrualTimes[l] *
                                      (arguments_.floatingGearings[l] *
-                                          model_->forwardRate(
-                                              arguments_.floatingFixingDates[l],
-                                              expiry0, z[k],
-                                              arguments_.swap->iborIndex()) +
+                                           floatingRate +
                                       arguments_.floatingSpreads[l]);
+                        }
                         floatingLegNpv +=
                             amount *
                             model_->zerobond(arguments_.floatingPayDates[l],
@@ -397,7 +420,7 @@ namespace QuantLib {
                     for (Size l = j1; l < arguments_.fixedCoupons.size(); l++) {
                         Real zSpreadDf =
                             oas_.empty()
-                                ? 1.0
+                                ? Real(1.0)
                                 : std::exp(
                                       -oas_->value() *
                                       (model_->termStructure()
@@ -414,12 +437,12 @@ namespace QuantLib {
                     Real rebate = 0.0;
                     Real zSpreadDf = 1.0;
                     Date rebateDate = expiry0;
-                    if (rebatedExercise != NULL) {
+                    if (rebatedExercise != nullptr) {
                         rebate = rebatedExercise->rebate(idx);
                         rebateDate = rebatedExercise->rebatePaymentDate(idx);
                         zSpreadDf =
                             oas_.empty()
-                                ? 1.0
+                                ? Real(1.0)
                                 : std::exp(
                                       -oas_->value() *
                                       (model_->termStructure()
@@ -443,7 +466,7 @@ namespace QuantLib {
                                           // the no call probability
                             npvp0.back()[k] =
                                 probabilities_ == Naive
-                                    ? 1.0
+                                    ? Real(1.0)
                                     : 1.0 / (model_->zerobond(expiry0Time, 0.0,
                                                               0.0,
                                                               discountCurve_) *
@@ -452,7 +475,7 @@ namespace QuantLib {
                         if (exerciseValue >= npv0[k]) {
                             npvp0[idx - minIdxAlive][k] =
                                 probabilities_ == Naive
-                                    ? 1.0
+                                    ? Real(1.0)
                                     : 1.0 /
                                           (model_->zerobond(expiry0Time, 0.0,
                                                             0.0,

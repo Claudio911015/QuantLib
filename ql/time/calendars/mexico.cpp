@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2005 StatPro Italia srl
+ Copyright (C) 2024 Skandinaviska Enskilda Banken AB (publ)
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -23,7 +24,7 @@ namespace QuantLib {
 
     Mexico::Mexico(Market) {
         // all calendar instances share the same implementation instance
-        static ext::shared_ptr<Calendar::Impl> impl(new Mexico::BmvImpl);
+        static auto impl = ext::make_shared<Mexico::BmvImpl>();
         impl_ = impl;
     }
 
@@ -50,6 +51,10 @@ namespace QuantLib {
             || (d == 1 && m == May)
             // National Day
             || (d == 16 && m == September)
+            // Inauguration Day
+            || (d == 1 && m == October && y >= 2024 && (y - 2024) % 6 == 0)
+            // All Souls Day
+            || (d == 2 && m == November)
             // Revolution Day
             || (y <= 2005 && d == 20 && m == November)
             || (y >= 2006 && (d >= 15 && d <= 21) && w == Monday && m == November)
@@ -57,7 +62,7 @@ namespace QuantLib {
             || (d == 12 && m == December)
             // Christmas
             || (d == 25 && m == December))
-            return false;
+            return false; // NOLINT(readability-simplify-boolean-expr)
         return true;
     }
 

@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -90,15 +90,22 @@ namespace QuantLib {
                       Position::Type putPosition = Position::Long,
                       bool isPutITMIncluded = false,
                       Rate putDigitalPayoff = Null<Rate>(),
-                      const ext::shared_ptr<DigitalReplication>& replication =
-                        ext::shared_ptr<DigitalReplication>(),
+                      ext::shared_ptr<DigitalReplication> replication = {},
                       bool nakedOption = false);
 
         //@}
+        //! \name Obverver interface
+        //@{
+        void deepUpdate() override;
+        //@}
+        //! \name LazyObject interface
+        //@{
+        void performCalculations() const override;
+        //@}
         //! \name Coupon interface
         //@{
-        Rate rate() const;
-        Rate convexityAdjustment() const;
+        Rate rate() const override;
+        Rate convexityAdjustment() const override;
         //@}
         //@}
         //! \name Digital inspectors
@@ -122,20 +129,15 @@ namespace QuantLib {
         */
         Rate putOptionRate() const;
         //@}
-        //! \name Observer interface
-        //@{
-        void update();
-        //@}
         //! \name Visitability
         //@{
-        virtual void accept(AcyclicVisitor&);
+        void accept(AcyclicVisitor&) override;
 
-        void setPricer(
-            const ext::shared_ptr<FloatingRateCouponPricer>& pricer) {
-            if (pricer_)
+        void setPricer(const ext::shared_ptr<FloatingRateCouponPricer>& pricer) override {
+            if (pricer_ != nullptr)
                 unregisterWith(pricer_);
             pricer_ = pricer;
-            if (pricer_)
+            if (pricer_ != nullptr)
                 registerWith(pricer_);
             update();
             underlying_->setPricer(pricer);
@@ -146,22 +148,22 @@ namespace QuantLib {
         //@{
         //!
         ext::shared_ptr<FloatingRateCoupon> underlying_;
-        //! strike rate for the the call option
+        //! strike rate for the call option
         Rate callStrike_;
-        //! strike rate for the the put option
+        //! strike rate for the put option
         Rate putStrike_;
         //! multiplicative factor of call payoff
-        Real callCsi_;
+        Real callCsi_ = 0.;
         //! multiplicative factor of put payoff
-        Real putCsi_;
+        Real putCsi_ = 0.;
         //! inclusion flag og the call payoff if the call option ends at-the-money
         bool isCallATMIncluded_;
         //! inclusion flag og the put payoff if the put option ends at-the-money
         bool isPutATMIncluded_;
         //! digital call option type: if true, cash-or-nothing, if false asset-or-nothing
-        bool isCallCashOrNothing_;
+        bool isCallCashOrNothing_ = false;
         //! digital put option type: if true, cash-or-nothing, if false asset-or-nothing
-        bool isPutCashOrNothing_;
+        bool isPutCashOrNothing_ = false;
         //! digital call option payoff rate, if any
         Rate callDigitalPayoff_;
         //! digital put option payoff rate, if any
@@ -171,7 +173,7 @@ namespace QuantLib {
         //! the left and right gaps applied in payoff replication for put
         Real putLeftEps_, putRightEps_;
         //!
-        bool hasPutStrike_, hasCallStrike_;
+        bool hasPutStrike_ = false, hasCallStrike_ = false;
         //! Type of replication
         Replication::Type replicationType_;
         //! underlying excluded from the payoff

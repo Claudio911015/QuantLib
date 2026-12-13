@@ -11,16 +11,18 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "varianceswaps.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/quotes/simplequote.hpp>
+#include <ql/shared_ptr.hpp>
+#include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/instruments/varianceswap.hpp>
@@ -36,6 +38,11 @@
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
+
+BOOST_AUTO_TEST_SUITE(VarianceSwapTests)
+
+#undef REPORT_FAILURE
 #define REPORT_FAILURE(greekName, isLong, varStrike, nominal, s, q, r, today, \
                        exDate, v, expected, calculated, error, tolerance) \
     BOOST_ERROR( \
@@ -54,46 +61,42 @@ using namespace boost::unit_test_framework;
         << "    tolerance:        " << tolerance);
 
 
-namespace {
+struct MCVarianceSwapData {
+    Position::Type type;
+    Real varStrike;
+    Real nominal;
+    Real s;         // spot
+    Rate q;         // dividend
+    Rate r;         // risk-free rate
+    Time t1;        // intermediate time
+    Time t;         // time to maturity
+    Volatility v1;  // volatility at t1
+    Volatility v;   // volatility at t
+    Real result;    // result
+    Real tol;       // tolerance
+};
 
-    struct MCVarianceSwapData {
-        Position::Type type;
-        Real varStrike;
-        Real nominal;
-        Real s;         // spot
-        Rate q;         // dividend
-        Rate r;         // risk-free rate
-        Time t1;        // intermediate time
-        Time t;         // time to maturity
-        Volatility v1;  // volatility at t1
-        Volatility v;   // volatility at t
-        Real result;    // result
-        Real tol;       // tolerance
-    };
+struct ReplicatingVarianceSwapData {
+    Position::Type type;
+    Real varStrike;
+    Real nominal;
+    Real s;         // spot
+    Rate q;         // dividend
+    Rate r;         // risk-free rate
+    Time t;         // time to maturity
+    Volatility v;   // volatility at t
+    Real result;    // result
+    Real tol;       // tolerance
+};
 
-    struct ReplicatingVarianceSwapData {
-        Position::Type type;
-        Real varStrike;
-        Real nominal;
-        Real s;         // spot
-        Rate q;         // dividend
-        Rate r;         // risk-free rate
-        Time t;         // time to maturity
-        Volatility v;   // volatility at t
-        Real result;    // result
-        Real tol;       // tolerance
-    };
-
-    struct Datum {
-        Option::Type type;
-        Real strike;
-        Volatility v;
-    };
-
-}
+struct Datum {
+    Option::Type type;
+    Real strike;
+    Volatility v;
+};
 
 
-void VarianceSwapTest::testReplicatingVarianceSwap() {
+BOOST_AUTO_TEST_CASE(testReplicatingVarianceSwap) {
 
     BOOST_TEST_MESSAGE("Testing variance swap with replicating cost engine...");
 
@@ -139,22 +142,22 @@ void VarianceSwapTest::testReplicatingVarianceSwap() {
     DayCounter dc = Actual365Fixed();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
 
-    for (Size i=0; i<LENGTH(values); i++) {
-        Date exDate = today + Integer(values[i].t*365+0.5);
+    for (auto& value : values) {
+        Date exDate = today + timeToDays(value.t, 365);
         std::vector<Date> dates(1);
         dates[0] = exDate;
 
-        spot ->setValue(values[i].s);
-        qRate->setValue(values[i].q);
-        rRate->setValue(values[i].r);
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
 
-        Size options = LENGTH(replicatingOptionData);
+        Size options = std::size(replicatingOptionData);
         std::vector<Real> callStrikes, putStrikes, callVols, putVols;
 
         // Assumes ascending strikes and same min call and max put strikes
@@ -201,26 +204,76 @@ void VarianceSwapTest::testReplicatingVarianceSwap() {
                                                             callStrikes,
                                                             putStrikes));
 
-        VarianceSwap varianceSwap(values[i].type,
-                                  values[i].varStrike,
-                                  values[i].nominal,
-                                  today,
-                                  exDate);
+        VarianceSwap varianceSwap(value.type, value.varStrike, value.nominal, today, exDate);
         varianceSwap.setPricingEngine(engine);
 
         Real calculated = varianceSwap.variance();
-        Real expected = values[i].result;
+        Real expected = value.result;
         Real error = std::fabs(calculated-expected);
-        if (error>values[i].tol)
-            REPORT_FAILURE("value", values[i].type, values[i].varStrike,
-                           values[i].nominal, values[i].s, values[i].q,
-                           values[i].r, today, exDate, values[i].v, expected,
-                           calculated, error, values[i].tol);
+        if (error > value.tol)
+            REPORT_FAILURE("value", values[i].type, value.varStrike, value.nominal, value.s,
+                           value.q, value.r, today, exDate, value.v, expected, calculated, error,
+                           value.tol);
     }
 }
 
+BOOST_AUTO_TEST_CASE(testReplicatingVarianceSwapWithDividends) {
 
-void VarianceSwapTest::testMCVarianceSwap() {
+    BOOST_TEST_MESSAGE("Testing variance swap replication with dividend yields...");
+
+    Date today(25, October, 2026);
+    Settings::instance().evaluationDate() = today;
+    DayCounter dc = Actual365Fixed();
+    Volatility vol = 0.20;
+    // With constant volatility, fair variance is sigma^2 independently of carry.
+    Real expected = vol * vol;
+    // The zero-dividend controls have about 1e-6 absolute error on this strike grid.
+    Real tolerance = 2.0e-6;
+    Real dk = 0.25;
+    std::vector<Real> callStrikes, putStrikes;
+    for (Real k = 1.0; k <= 100.0; k += dk)
+        putStrikes.push_back(k);
+    for (Real k = 100.0; k <= 600.0; k += dk)
+        callStrikes.push_back(k);
+
+    struct {
+        Rate r, q;
+        Integer days;
+    } values[] = {
+        {0.08, 0.00, 365},
+        {0.00, 0.00, 365},
+        {0.10, 0.00, 730},
+        {0.08, 0.05, 365},
+        {0.03, 0.05, 365},
+        {0.00, 0.05, 365},
+        {0.10, 0.08, 730}
+    };
+
+    for (const DayCounter& dividendDc : {DayCounter(Actual365Fixed()), DayCounter(Actual360())}) {
+        for (const auto& data : values) {
+            Date maturityDate = today + data.days;
+            auto process = ext::make_shared<BlackScholesMertonProcess>(
+                Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+                Handle<YieldTermStructure>(flatRate(today, data.q, dividendDc)),
+                Handle<YieldTermStructure>(flatRate(today, data.r, dc)),
+                Handle<BlackVolTermStructure>(flatVol(today, vol, dc)));
+            auto engine = ext::make_shared<ReplicatingVarianceSwapEngine>(
+                process, dk, callStrikes, putStrikes);
+            VarianceSwap varianceSwap(Position::Long, expected, 1.0, today, maturityDate);
+            varianceSwap.setPricingEngine(engine);
+
+            Real calculated = varianceSwap.variance();
+            Real error = std::fabs(calculated - expected);
+            BOOST_TEST_CONTEXT("risk-free rate: " << data.r << ", dividend yield: " << data.q
+                               << ", maturity: " << maturityDate
+                               << ", dividend day counter: " << dividendDc) {
+                QL_CHECK_SMALL(error, tolerance);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testMCVarianceSwap) {
 
     BOOST_TEST_MESSAGE("Testing variance swap with Monte Carlo engine...");
 
@@ -243,26 +296,26 @@ void VarianceSwapTest::testMCVarianceSwap() {
     DayCounter dc = Actual365Fixed();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
     std::vector<Volatility> vols(2);
     std::vector<Date> dates(2);
 
-    for (Size i=0; i<LENGTH(values); i++) {
-        Date exDate = today + Integer(values[i].t*365+0.5);
-        Date intermDate = today + Integer(values[i].t1*365+0.5);
+    for (auto& value : values) {
+        Date exDate = today + timeToDays(value.t, 365);
+        Date intermDate = today + timeToDays(value.t1, 365);
         ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
         dates[0] = intermDate;
         dates[1] = exDate;
 
-        spot ->setValue(values[i].s);
-        qRate->setValue(values[i].q);
-        rRate->setValue(values[i].r);
-        vols[0] = values[i].v1;
-        vols[1] = values[i].v;
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vols[0] = value.v1;
+        vols[1] = value.v;
 
         ext::shared_ptr<BlackVolTermStructure> volTS(
                         new BlackVarianceCurve(today, dates, vols, dc, true));
@@ -281,30 +334,19 @@ void VarianceSwapTest::testMCVarianceSwap() {
             .withSamples(1023)
             .withSeed(42);
 
-        VarianceSwap varianceSwap(values[i].type,
-                                  values[i].varStrike,
-                                  values[i].nominal,
-                                  today,
-                                  exDate);
+        VarianceSwap varianceSwap(value.type, value.varStrike, value.nominal, today, exDate);
         varianceSwap.setPricingEngine(engine);
 
         Real calculated = varianceSwap.variance();
-        Real expected = values[i].result;
+        Real expected = value.result;
         Real error = std::fabs(calculated-expected);
-        if (error>values[i].tol)
-            REPORT_FAILURE("value", values[i].type, values[i].varStrike,
-                           values[i].nominal, values[i].s, values[i].q,
-                           values[i].r, today, exDate, values[i].v, expected,
-                           calculated, error, values[i].tol);
+        if (error > value.tol)
+            REPORT_FAILURE("value", values[i].type, value.varStrike, value.nominal, value.s,
+                           value.q, value.r, today, exDate, value.v, expected, calculated, error,
+                           value.tol);
     }
 }
 
-test_suite* VarianceSwapTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Variance swap tests");
+BOOST_AUTO_TEST_SUITE_END()
 
-    suite->add(QUANTLIB_TEST_CASE(
-                             &VarianceSwapTest::testReplicatingVarianceSwap));
-    suite->add(QUANTLIB_TEST_CASE(&VarianceSwapTest::testMCVarianceSwap));
-    return suite;
-}
-
+BOOST_AUTO_TEST_SUITE_END()

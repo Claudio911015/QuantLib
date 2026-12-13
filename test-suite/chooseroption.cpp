@@ -1,7 +1,7 @@
 /* -*- mode: c++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
 
 /*
- Copyright (C) 2010 Master IMAFA - Polytech'Nice Sophia - Université de Nice Sophia Antipolis
+ Copyright (C) 2010 Master IMAFA - Polytech'Nice Sophia - UniversitÃ© de Nice Sophia Antipolis
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,26 +10,31 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "chooseroption.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/time/daycounters/actual360.hpp>
-#include <ql/experimental/exoticoptions/simplechooseroption.hpp>
-#include <ql/experimental/exoticoptions/complexchooseroption.hpp>
-#include <ql/experimental/exoticoptions/analyticsimplechooserengine.hpp>
-#include <ql/experimental/exoticoptions/analyticcomplexchooserengine.hpp>
+#include <ql/instruments/simplechooseroption.hpp>
+#include <ql/instruments/complexchooseroption.hpp>
+#include <ql/pricingengines/exotic/analyticsimplechooserengine.hpp>
+#include <ql/pricingengines/exotic/analyticcomplexchooserengine.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
 #include <ql/utilities/dataformatters.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
+
+BOOST_AUTO_TEST_SUITE(ChooserOptionTests)
+
+#undef REPORT_FAILURE
 #define REPORT_FAILURE(greekName, choosingDate, \
                        exercise, s, q, r, today, v, \
                        expected, calculated, tolerance) \
@@ -48,8 +53,7 @@ using namespace boost::unit_test_framework;
         << "\n" \
         << "    tolerance:        " << tolerance);
 
-
-void ChooserOptionTest::testAnalyticSimpleChooserEngine(){
+BOOST_AUTO_TEST_CASE(testAnalyticSimpleChooserEngine){
 
     BOOST_TEST_MESSAGE("Testing analytic simple chooser option...");
 
@@ -60,15 +64,15 @@ void ChooserOptionTest::testAnalyticSimpleChooserEngine(){
     DayCounter dc = Actual360();
     Date today = Settings::instance().evaluationDate();
 
-    ext::shared_ptr<SimpleQuote> spot = ext::make_shared<SimpleQuote>(50.0);
-    ext::shared_ptr<SimpleQuote> qRate = ext::make_shared<SimpleQuote>(0.0);
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate = ext::make_shared<SimpleQuote>(0.08);
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol = ext::make_shared<SimpleQuote>(0.25);
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(50.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.08);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.25);
+    auto volTS = flatVol(today, vol, dc);
 
-    ext::shared_ptr<BlackScholesMertonProcess> stochProcess =
+    auto stochProcess =
         ext::make_shared<BlackScholesMertonProcess>(
                                   Handle<Quote>(spot),
                                   Handle<YieldTermStructure>(qTS),
@@ -100,8 +104,7 @@ void ChooserOptionTest::testAnalyticSimpleChooserEngine(){
 
 }
 
-
-void ChooserOptionTest::testAnalyticComplexChooserEngine(){
+BOOST_AUTO_TEST_CASE(testAnalyticComplexChooserEngine){
     BOOST_TEST_MESSAGE("Testing analytic complex chooser option...");
 
     /* The example below is from
@@ -110,15 +113,15 @@ void ChooserOptionTest::testAnalyticComplexChooserEngine(){
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot = ext::make_shared<SimpleQuote>(50.0);
-    ext::shared_ptr<SimpleQuote> qRate = ext::make_shared<SimpleQuote>(0.05);
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate = ext::make_shared<SimpleQuote>(0.10);
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol = ext::make_shared<SimpleQuote>(0.35);
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(50.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.05);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.10);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.35);
+    auto volTS = flatVol(today, vol, dc);
 
-    ext::shared_ptr<BlackScholesMertonProcess> stochProcess =
+    auto stochProcess =
         ext::make_shared<BlackScholesMertonProcess>(
                                   Handle<Quote>(spot),
                                   Handle<YieldTermStructure>(qTS),
@@ -132,8 +135,8 @@ void ChooserOptionTest::testAnalyticComplexChooserEngine(){
     Real putStrike = 48.0;
 
     Date choosingDate = today + 90;
-    Date callExerciseDate = choosingDate + 180;
-    Date putExerciseDate = choosingDate + 210;
+    Date callExerciseDate = today + 180;
+    Date putExerciseDate = today + 210;
     ext::shared_ptr<Exercise> callExercise =
         ext::make_shared<EuropeanExercise>(callExerciseDate);
     ext::shared_ptr<Exercise> putExercise =
@@ -155,13 +158,68 @@ void ChooserOptionTest::testAnalyticComplexChooserEngine(){
     }
 }
 
-test_suite* ChooserOptionTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Chooser option tests");
+BOOST_AUTO_TEST_CASE(testComplexChooserWithEqualTermsMatchesSimpleChooser) {
+    BOOST_TEST_MESSAGE(
+        "Testing complex chooser with equal strikes and maturities against simple chooser...");
 
-    suite->add(QUANTLIB_TEST_CASE(
-        &ChooserOptionTest::testAnalyticSimpleChooserEngine));
-    suite->add(QUANTLIB_TEST_CASE(
-        &ChooserOptionTest::testAnalyticComplexChooserEngine));
+    DayCounter dc = Actual360();
+    Date today = Settings::instance().evaluationDate();
 
-    return suite;
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+
+    auto stochProcess =
+        ext::make_shared<BlackScholesMertonProcess>(
+                                  Handle<Quote>(spot),
+                                  Handle<YieldTermStructure>(flatRate(today, qRate, dc)),
+                                  Handle<YieldTermStructure>(flatRate(today, rRate, dc)),
+                                  Handle<BlackVolTermStructure>(flatVol(today, vol, dc)));
+
+    ext::shared_ptr<PricingEngine> complexEngine =
+        ext::make_shared<AnalyticComplexChooserEngine>(stochProcess);
+    ext::shared_ptr<PricingEngine> simpleEngine =
+        ext::make_shared<AnalyticSimpleChooserEngine>(stochProcess);
+
+    Real strike = 100.0;
+    Real tolerance = 1e-5;
+
+    for (Real s : {80.0, 100.0, 120.0}) {
+        for (Real q : {0.0, 0.03}) {
+            for (Real r : {0.01, 0.06}) {
+                for (Real v : {0.15, 0.40}) {
+                    for (Integer choosingDays : {30, 90}) {
+                        for (Integer exerciseDays : {91, 180, 365}) {
+                            spot->setValue(s);
+                            qRate->setValue(q);
+                            rRate->setValue(r);
+                            vol->setValue(v);
+
+                            Date choosingDate = today + choosingDays;
+                            ext::shared_ptr<Exercise> exercise =
+                                ext::make_shared<EuropeanExercise>(today + exerciseDays);
+
+                            ComplexChooserOption complexOption(choosingDate, strike, strike,
+                                                               exercise, exercise);
+                            complexOption.setPricingEngine(complexEngine);
+                            SimpleChooserOption simpleOption(choosingDate, strike, exercise);
+                            simpleOption.setPricingEngine(simpleEngine);
+
+                            Real calculated = complexOption.NPV();
+                            Real expected = simpleOption.NPV();
+                            if (std::fabs(calculated - expected) > tolerance) {
+                                REPORT_FAILURE("value", choosingDate, exercise, s, q, r,
+                                               today, v, expected, calculated, tolerance);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

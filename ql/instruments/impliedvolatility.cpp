@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -44,8 +44,7 @@ namespace QuantLib {
         : engine_(engine), vol_(vol), targetValue_(targetValue) {
             results_ =
                 dynamic_cast<const Instrument::results*>(engine_.getResults());
-            QL_REQUIRE(results_ != 0,
-                       "pricing engine does not supply needed results");
+            QL_REQUIRE(results_ != nullptr, "pricing engine does not supply needed results");
         }
 
         Real PriceError::operator()(Volatility x) const {
@@ -73,6 +72,19 @@ namespace QuantLib {
             engine.getArguments()->validate();
 
             PriceError f(engine, volQuote, targetValue);
+
+            // close(f, 0) is tolerance squared when the other argument is
+            // zero, about 1e-28, so a price that sits a few ulps above the
+            // target does not count as a root. An American at exercise is
+            // flat in volatility, and the finite-difference price at the
+            // lower vol is that flat value plus a rounding error. The lower
+            // vol is then a solution: no smaller price exists in the bracket.
+            const Real lowerError = f(minVol);
+            const Real scale = std::fabs(targetValue) > 1.0 ? Real(std::fabs(targetValue)) : Real(1.0);
+            const Real bound = 1.0e4 * QL_EPSILON * scale;
+            if (lowerError >= 0.0 && lowerError <= bound)
+                return minVol;
+
             Brent solver;
             solver.setMaxEvaluations(maxEvaluations);
             Volatility guess = (minVol+maxVol)/2.0;

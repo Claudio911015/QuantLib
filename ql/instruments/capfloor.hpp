@@ -13,7 +13,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -58,20 +58,18 @@ namespace QuantLib {
         class arguments;
         class engine;
         CapFloor(Type type,
-                 const Leg& floatingLeg,
-                 const std::vector<Rate>& capRates,
-                 const std::vector<Rate>& floorRates);
-        CapFloor(Type type,
-                 const Leg& floatingLeg,
-                 const std::vector<Rate>& strikes);
+                 Leg floatingLeg,
+                 std::vector<Rate> capRates,
+                 std::vector<Rate> floorRates);
+        CapFloor(Type type, Leg floatingLeg, const std::vector<Rate>& strikes);
         //! \name Observable interface
         //@{
-        void deepUpdate();
+        void deepUpdate() override;
         //@}
         //! \name Instrument interface
         //@{
-        bool isExpired() const;
-        void setupArguments(PricingEngine::arguments*) const;
+        bool isExpired() const override;
+        void setupArguments(PricingEngine::arguments*) const override;
         //@}
         //! \name Inspectors
         //@{
@@ -84,7 +82,7 @@ namespace QuantLib {
         Date maturityDate() const;
         ext::shared_ptr<FloatingRateCoupon> lastFloatingRateCoupon() const;
         //! Returns the n-th optionlet as a new CapFloor with only one cash flow.
-        ext::shared_ptr<CapFloor> optionlet(const Size n) const;
+        ext::shared_ptr<CapFloor> optionlet(Size n) const;
         //@}
         Rate atmRate(const YieldTermStructure& discountCurve) const;
         //! implied term volatility
@@ -139,8 +137,8 @@ namespace QuantLib {
     //! %Arguments for cap/floor calculation
     class CapFloor::arguments : public virtual PricingEngine::arguments {
       public:
-        arguments() : type(CapFloor::Type(-1)) {}
-        CapFloor::Type type;
+        arguments()  = default;
+        CapFloor::Type type = CapFloor::Type(-1);
         std::vector<Date> startDates;
         std::vector<Date> fixingDates;
         std::vector<Date> endDates;
@@ -152,7 +150,7 @@ namespace QuantLib {
         std::vector<Real> spreads;
         std::vector<Real> nominals;
         std::vector<ext::shared_ptr<InterestRateIndex> > indexes;
-        void validate() const;
+        void validate() const override;
     };
 
     //! base class for cap/floor engines

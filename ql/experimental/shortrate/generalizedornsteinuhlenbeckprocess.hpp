@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -26,7 +26,7 @@
 #define quantlib_generalized_ornstein_uhlenbeck_process_hpp
 
 #include <ql/stochasticprocess.hpp>
-#include <ql/functional.hpp>
+#include <functional>
 
 namespace QuantLib {
 
@@ -42,21 +42,20 @@ namespace QuantLib {
     */
     class GeneralizedOrnsteinUhlenbeckProcess : public StochasticProcess1D {
       public:
-        GeneralizedOrnsteinUhlenbeckProcess(
-              const ext::function<Real (Time)>& speed,
-              const ext::function<Real (Time)>& vol,
-              Real x0 = 0.0,
-              Real level = 0.0);
+        GeneralizedOrnsteinUhlenbeckProcess(std::function<Real(Time)> speed,
+                                            std::function<Real(Time)> vol,
+                                            Real x0 = 0.0,
+                                            Real level = 0.0);
         //! \name StochasticProcess1D interface
         //@{
-        Real x0() const;
+        Real x0() const override;
 
-        Real drift(Time t, Real x) const;
-        Real diffusion(Time t, Real x) const;
+        Real drift(Time t, Real x) const override;
+        Real diffusion(Time t, Real x) const override;
 
-        Real expectation(Time t0, Real x0, Time dt) const;
-        Real stdDeviation(Time t0, Real x0, Time dt) const;
-        Real variance(Time t0, Real x0, Time dt) const;
+        Real expectation(Time t0, Real x0, Time dt) const override;
+        Real stdDeviation(Time t0, Real x0, Time dt) const override;
+        Real variance(Time t0, Real x0, Time dt) const override;
         //@}
 
         Real speed(Time t) const;
@@ -65,8 +64,8 @@ namespace QuantLib {
 
       private:
         Real x0_, level_;
-        ext::function<Real (Time)> speed_;
-        ext::function<Real (Time)> volatility_;
+        std::function<Real (Time)> speed_;
+        std::function<Real (Time)> volatility_;
     };
 
 }

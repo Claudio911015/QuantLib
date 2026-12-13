@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -22,9 +22,9 @@
 #include <ql/exercise.hpp>
 #include <ql/math/functional.hpp>
 #include <ql/pricingengines/vanilla/analyticcevengine.hpp>
-
-#include <boost/math/special_functions/gamma.hpp>
 #include <boost/math/distributions/non_central_chi_squared.hpp>
+#include <boost/math/special_functions/gamma.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -36,7 +36,7 @@ namespace QuantLib {
       x0_(X(f0)) { }
 
     Real CEVCalculator::X(Real f) const {
-        return std::pow(f, 2.0*(1.0-beta_))/square<Real>()(alpha_*(1.0-beta_));
+        return std::pow(f, 2.0*(1.0-beta_))/squared(alpha_*(1.0-beta_));
     }
 
     Real CEVCalculator::value(
@@ -78,16 +78,18 @@ namespace QuantLib {
                            nc_chi2(delta_, x0_/t), kTilde/t));
             }
         }
-        else
+        else {
             QL_FAIL("unknown option type");
+}
 
     }
 
-    AnalyticCEVEngine::AnalyticCEVEngine(
-        Real f0, Real alpha, Real beta,
-        const Handle<YieldTermStructure>& discountCurve)
-    : calculator_(ext::make_shared<CEVCalculator>(f0, alpha,beta)),
-      discountCurve_(discountCurve) {
+    AnalyticCEVEngine::AnalyticCEVEngine(Real f0,
+                                         Real alpha,
+                                         Real beta,
+                                         Handle<YieldTermStructure> discountCurve)
+    : calculator_(ext::make_shared<CEVCalculator>(f0, alpha, beta)),
+      discountCurve_(std::move(discountCurve)) {
         registerWith(discountCurve_);
     }
 

@@ -11,39 +11,41 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
+#include <ql/cashflows/cashflowvectors.hpp>
 #include <ql/models/shortrate/calibrationhelpers/caphelper.hpp>
+#include <ql/pricingengines/capfloor/bacheliercapfloorengine.hpp>
 #include <ql/pricingengines/capfloor/blackcapfloorengine.hpp>
 #include <ql/pricingengines/capfloor/discretizedcapfloor.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
-#include <ql/time/schedule.hpp>
 #include <ql/quotes/simplequote.hpp>
-#include <ql/cashflows/cashflowvectors.hpp>
+#include <ql/time/schedule.hpp>
+#include <utility>
 
 namespace QuantLib {
 
     CapHelper::CapHelper(const Period& length,
                          const Handle<Quote>& volatility,
-                         const ext::shared_ptr<IborIndex>& index,
+                         ext::shared_ptr<IborIndex> index,
                          Frequency fixedLegFrequency,
-                         const DayCounter& fixedLegDayCounter,
+                         DayCounter fixedLegDayCounter,
                          bool includeFirstSwaplet,
-                         const Handle<YieldTermStructure>& termStructure,
-                         BlackCalibrationHelper::CalibrationErrorType errorType)
-        : BlackCalibrationHelper(volatility,termStructure,errorType),
-        length_(length), index_(index), fixedLegFrequency_(fixedLegFrequency),
-        fixedLegDayCounter_(fixedLegDayCounter),
-        includeFirstSwaplet_(includeFirstSwaplet)
-    {
-
+                         Handle<YieldTermStructure> termStructure,
+                         BlackCalibrationHelper::CalibrationErrorType errorType,
+                         const VolatilityType type,
+                         const Real shift)
+    : BlackCalibrationHelper(volatility, errorType, type, shift), length_(length),
+      index_(std::move(index)), termStructure_(std::move(termStructure)),
+      fixedLegFrequency_(fixedLegFrequency), fixedLegDayCounter_(std::move(fixedLegDayCounter)),
+      includeFirstSwaplet_(includeFirstSwaplet) {
         registerWith(index_);
-
+        registerWith(termStructure_);
     }
 
     void CapHelper::addTimesTo(std::list<Time>& times) const {
@@ -66,11 +68,21 @@ namespace QuantLib {
 
     Real CapHelper::blackPrice(Volatility sigma) const {
         calculate();
-        ext::shared_ptr<Quote> vol(new SimpleQuote(sigma));
-        ext::shared_ptr<PricingEngine> black(
-                                 new BlackCapFloorEngine(termStructure_,
-                                                         Handle<Quote>(vol)));
-        cap_->setPricingEngine(black);
+        Handle<Quote> vol(ext::shared_ptr<Quote>(new SimpleQuote(sigma)));
+        ext::shared_ptr<PricingEngine> engine;
+        switch(volatilityType_) {
+          case ShiftedLognormal:
+            engine = ext::make_shared<BlackCapFloorEngine>(
+                termStructure_, vol, Actual365Fixed(), shift_);
+            break;
+          case Normal:
+            engine = ext::make_shared<BachelierCapFloorEngine>(
+                termStructure_, vol, Actual365Fixed());
+            break;
+          default:
+            QL_FAIL("unknown volatility type: " << volatilityType_);
+        }
+        cap_->setPricingEngine(engine);
         Real value = cap_->NPV();
         cap_->setPricingEngine(engine_);
         return value;

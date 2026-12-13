@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -28,24 +28,35 @@
 #include <ql/instruments/swap.hpp>
 #include <ql/termstructures/yieldtermstructure.hpp>
 #include <ql/handle.hpp>
+#include <ql/optional.hpp>
 
 namespace QuantLib {
 
+    //! Discounting engine for swaps
+    /*! This engine discounts future swap cashflows to the reference
+        date of the discount curve.
+    */
     class DiscountingSwapEngine : public Swap::engine {
       public:
-        DiscountingSwapEngine(
-               const Handle<YieldTermStructure>& discountCurve =
-                                                 Handle<YieldTermStructure>(),
-               boost::optional<bool> includeSettlementDateFlows = boost::none,
-               Date settlementDate = Date(),
-               Date npvDate = Date());
-        void calculate() const;
-        Handle<YieldTermStructure> discountCurve() const {
+        explicit DiscountingSwapEngine(
+            Handle<YieldTermStructure> discountCurve = {},
+            const std::optional<bool>& includeSettlementDateFlows = std::nullopt,
+            Date settlementDate = Date(),
+            Date npvDate = Date());
+        void calculate() const override;
+        const Handle<YieldTermStructure>& discountCurve() const {
             return discountCurve_;
         }
+        const std::optional<bool>& includeSettlementDateFlows() const {
+            return includeSettlementDateFlows_;
+        }
+        //! the settlement date passed to the constructor, possibly null
+        Date settlementDate() const { return settlementDate_; }
+        //! the NPV date passed to the constructor, possibly null
+        Date npvDate() const { return npvDate_; }
       private:
         Handle<YieldTermStructure> discountCurve_;
-        boost::optional<bool> includeSettlementDateFlows_;
+        std::optional<bool> includeSettlementDateFlows_;
         Date settlementDate_, npvDate_;
     };
 

@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -41,7 +42,15 @@ namespace QuantLib {
                                                 const Currency& toCurrency,
                                                 const Date& evaluationDate);
 
+        //! Factor converting a quantity from one unit of measure to another.
         static Real calculateUomConversionFactor(
+                                       const CommodityType& commodityType,
+                                       const UnitOfMeasure& fromUnitOfMeasure,
+                                       const UnitOfMeasure& toUnitOfMeasure);
+
+        //! Factor converting a price per source unit to a price per target unit.
+        /*! For example, MB -> barrel returns 0.001. */
+        static Real calculateUomPriceConversionFactor(
                                        const CommodityType& commodityType,
                                        const UnitOfMeasure& fromUnitOfMeasure,
                                        const UnitOfMeasure& toUnitOfMeasure);
@@ -62,6 +71,7 @@ namespace QuantLib {
     };
 
 
+    // Returns target units per source unit; for example, MB -> barrel returns 1000.
     inline Real CommodityPricingHelper::calculateUomConversionFactor(
                                        const CommodityType& commodityType,
                                        const UnitOfMeasure& fromUnitOfMeasure,
@@ -70,10 +80,29 @@ namespace QuantLib {
             UnitOfMeasureConversion uomConv =
                 UnitOfMeasureConversionManager::instance().lookup(
                            commodityType, fromUnitOfMeasure, toUnitOfMeasure);
-            return uomConv.conversionFactor();
+            QL_REQUIRE(uomConv.conversionFactor() != 0.0,
+                       "zero unit-of-measure conversion factor");
+            if (fromUnitOfMeasure == uomConv.source() &&
+                toUnitOfMeasure == uomConv.target())
+                return uomConv.conversionFactor();
+            if (fromUnitOfMeasure == uomConv.target() &&
+                toUnitOfMeasure == uomConv.source())
+                return 1.0 / uomConv.conversionFactor();
+
+            QL_FAIL("unit conversion does not match requested source and target units");
         }
 
         return 1;
+    }
+
+    inline Real CommodityPricingHelper::calculateUomPriceConversionFactor(
+                                       const CommodityType& commodityType,
+                                       const UnitOfMeasure& fromUnitOfMeasure,
+                                       const UnitOfMeasure& toUnitOfMeasure) {
+        Real quantityFactor =
+            calculateUomConversionFactor(commodityType, fromUnitOfMeasure, toUnitOfMeasure);
+        QL_REQUIRE(quantityFactor != 0.0, "zero unit-of-measure conversion factor");
+        return 1.0 / quantityFactor;
     }
 
     inline Real CommodityPricingHelper::calculateFxConversionFactor(
@@ -101,9 +130,9 @@ namespace QuantLib {
                                        const Date& evaluationDate) {
         if (unitCost.amount().value() != 0) {
             Real unitCostUomConversionFactor =
-                calculateUomConversionFactor(commodityType,
-                                             unitCost.unitOfMeasure(),
-                                             baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(commodityType,
+                                                  unitCost.unitOfMeasure(),
+                                                  baseUnitOfMeasure);
             Real unitCostFxConversionFactor =
                 calculateFxConversionFactor(unitCost.amount().currency(),
                                             baseCurrency, evaluationDate);

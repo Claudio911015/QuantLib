@@ -11,7 +11,7 @@ QuantLib is free software: you can redistribute it and/or modify it
 under the terms of the QuantLib license.  You should have received a
 copy of the license along with this program; if not, please email
 <quantlib-dev@lists.sf.net>. The license is also available online at
-<http://quantlib.org/license.shtml>.
+<https://www.quantlib.org/license.shtml>.
 
 This program is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -43,26 +43,28 @@ namespace QuantLib {
     <li>Saturdays</li>
     <li>Sundays</li>
     <li>New Year's Day, January 1st</li>
+    <li>January 2nd</li>
     <li>Good Friday</li>
     <li>Easter Monday</li>
     <li>Labour Day, May 1st</li>
     <li>Ascension</li>
     <li>Sir Seretse Khama Day, July 1st</li>
-    <li>Presidents' Day</li>
+    <li>Presidents' Day, third Monday of July, and the following Tuesday</li>
     <li>Independence Day, September 30th</li>
     <li>Botswana Day, October 1st</li>
     <li>Christmas, December 25th </li>
     <li>Boxing Day, December 26th</li>
+    <li>Public holiday in honour of former President Festus Mogae, May 15th, 2026</li>
     </ul>
 
     \ingroup calendars
     */
     class Botswana : public Calendar {
     private:
-        class Impl : public Calendar::WesternImpl {
+        class Impl final : public Calendar::WesternImpl {
         public:
-            std::string name() const { return "Botswana"; }
-            bool isBusinessDay(const Date&) const;
+          std::string name() const override { return "Botswana"; }
+          bool isBusinessDay(const Date&) const override;
         };
     public:
         Botswana();

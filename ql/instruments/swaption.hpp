@@ -15,7 +15,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -30,6 +30,7 @@
 #define quantlib_instruments_swaption_hpp
 
 #include <ql/option.hpp>
+#include <ql/instruments/fixedvsfloatingswap.hpp>
 #include <ql/instruments/vanillaswap.hpp>
 #include <ql/termstructures/yieldtermstructure.hpp>
 #include <ql/termstructures/volatility/volatilitytype.hpp>
@@ -59,6 +60,13 @@ namespace QuantLib {
     //! %Swaption class
     /*! \ingroup instruments
 
+        \warning it's possible to pass an overnight-indexed swap to
+                 the constructor, but most engines will treat it as a
+                 vanilla swap, which is at best a decent proxy.
+                 Engines that fully support OIS underlyings are
+                 BlackSwaptionEngine, FdHullWhiteSwaptionEngine,
+                 and FdG2SwaptionEngine.
+
         \test
         - the correctness of the returned value is tested by checking
           that the price of a payer (resp. receiver) swaption
@@ -80,16 +88,21 @@ namespace QuantLib {
     */
     class Swaption : public Option {
       public:
+        enum PriceType { Spot, Forward };
         class arguments;
         class engine;
-        Swaption(const ext::shared_ptr<VanillaSwap>& swap,
+        Swaption(ext::shared_ptr<FixedVsFloatingSwap> swap,
                  const ext::shared_ptr<Exercise>& exercise,
                  Settlement::Type delivery = Settlement::Physical,
                  Settlement::Method settlementMethod = Settlement::PhysicalOTC);
+        //! \name Observer interface
+        //@{
+        void deepUpdate() override;
+        //@}
         //! \name Instrument interface
         //@{
-        bool isExpired() const;
-        void setupArguments(PricingEngine::arguments*) const;
+        bool isExpired() const override;
+        void setupArguments(PricingEngine::arguments*) const override;
         //@}
         //! \name Inspectors
         //@{
@@ -97,8 +110,8 @@ namespace QuantLib {
         Settlement::Method settlementMethod() const {
             return settlementMethod_;
         }
-        VanillaSwap::Type type() const { return swap_->type(); }
-        const ext::shared_ptr<VanillaSwap>& underlyingSwap() const {
+        Swap::Type type() const { return swap_->type(); }
+        const ext::shared_ptr<FixedVsFloatingSwap>& underlying() const {
             return swap_;
         }
         //@}
@@ -112,24 +125,27 @@ namespace QuantLib {
                               Volatility minVol = 1.0e-7,
                               Volatility maxVol = 4.0,
                               VolatilityType type = ShiftedLognormal,
-                              Real displacement = 0.0) const;
+                              Real displacement = 0.0,
+                              PriceType priceType = Spot) const;
       private:
         // arguments
-        ext::shared_ptr<VanillaSwap> swap_;
+        ext::shared_ptr<FixedVsFloatingSwap> swap_;
         //Handle<YieldTermStructure> termStructure_;
         Settlement::Type settlementType_;
         Settlement::Method settlementMethod_;
+        // until we remove underlyingSwap();
+        ext::shared_ptr<VanillaSwap> vanilla_;
     };
 
     //! %Arguments for swaption calculation
-    class Swaption::arguments : public VanillaSwap::arguments,
+    class Swaption::arguments : public FixedVsFloatingSwap::arguments,
                                 public Option::arguments {
       public:
-        arguments() : settlementType(Settlement::Physical) {}
-        ext::shared_ptr<VanillaSwap> swap;
-        Settlement::Type settlementType;
+        arguments() = default;
+        ext::shared_ptr<FixedVsFloatingSwap> swap;
+        Settlement::Type settlementType = Settlement::Physical;
         Settlement::Method settlementMethod;
-        void validate() const;
+        void validate() const override;
     };
 
     //! base class for swaption engines

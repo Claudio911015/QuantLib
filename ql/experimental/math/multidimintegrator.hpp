@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -23,7 +23,7 @@
 #include <ql/types.hpp>
 #include <ql/errors.hpp>
 #include <ql/math/integrals/integral.hpp>
-#include <ql/functional.hpp>
+#include <functional>
 #include <vector>
 
 namespace QuantLib {
@@ -41,14 +41,12 @@ namespace QuantLib {
         explicit MultidimIntegral(
             const std::vector<ext::shared_ptr<Integrator> >& integrators);
 
-        // scalar variant:
-        /*!
-            @param f Integrand function.
-            @param a Lower integration limit domain for each dimension.
-            @param b Upper integration limit domain for each dimension.
+        // scalar variant
+        /*! f is the integrand function; a and b are the lower and
+            upper integration limit domain for each dimension.
         */
         Real operator()(
-            const ext::function<Real (const std::vector<Real>&)>& f,
+            const std::function<Real (const std::vector<Real>&)>& f,
             const std::vector<Real>& a,
             const std::vector<Real>& b) const 
         {
@@ -73,20 +71,20 @@ namespace QuantLib {
         // Splits the integration in cross-sections per dimension.
         template<int T_N> 
         Real vectorBinder (
-            const ext::function<Real (const std::vector<Real>&)>& f,
+            const std::function<Real (const std::vector<Real>&)>& f,
             Real z,
             const std::vector<Real>& a,
             const std::vector<Real>& b) const ;
         // actual integration of dimension nT
         template<int nT>
         Real integrate(
-            const ext::function<Real (const std::vector<Real>&)>& f,
+            const std::function<Real (const std::vector<Real>&)>& f,
             const std::vector<Real>& a,
             const std::vector<Real>& b) const;
-    private:
+
         const std::vector<ext::shared_ptr<Integrator> > integrators_;
 
-        /* typedef (const ext::function<Real 
+        /* typedef (const std::function<Real 
             (const std::vector<Real>&arg1)>&arg2) integrableFunctType;
         */
 
@@ -98,9 +96,9 @@ namespace QuantLib {
          dimension at run time, this can not be done before because of the 
          template argument restriction to be constant known at compilation.
         */
-        mutable std::vector<ext::function<Real (//<- members: integrate<N>
+        mutable std::vector<std::function<Real (//<- members: integrate<N>
             // integrable function:
-            const ext::function<Real (const std::vector<Real>&)>&, 
+            const std::function<Real (const std::vector<Real>&)>&, 
             const std::vector<Real>&, //<- a
             const std::vector<Real>&) //<- b
             > > 
@@ -116,7 +114,7 @@ namespace QuantLib {
     // spez last call/dimension
     template<>
     Real inline MultidimIntegral::vectorBinder<0> (
-        const ext::function<Real (const std::vector<Real>&)>& f, 
+        const std::function<Real (const std::vector<Real>&)>& f, 
         Real z,
         const std::vector<Real>& a,
         const std::vector<Real>& b) const
@@ -127,27 +125,26 @@ namespace QuantLib {
 
     template<>
     void inline MultidimIntegral::spawnFcts<1>() const {
-        using namespace ext::placeholders;
-        integrationLevelEntries_[0] = 
-            ext::bind(&MultidimIntegral::integrate<0>, this, _1, _2, _3);
+        integrationLevelEntries_[0] = [this](const auto& f, const auto& a, const auto& b) {
+            return this->integrate<0>(f, a, b);
+        };
     }
 
     template<int nT>
     inline Real MultidimIntegral::integrate(
-        const ext::function<Real (const std::vector<Real>&)>& f,
+        const std::function<Real (const std::vector<Real>&)>& f,
         const std::vector<Real>& a,
         const std::vector<Real>& b) const 
     {
-        using namespace ext::placeholders;
         return 
-            (*integrators_[nT])(
-                ext::bind(&MultidimIntegral::vectorBinder<nT>, this, f, 
-                    _1, ext::cref(a), ext::cref(b)), a[nT], b[nT]);
+            (*integrators_[nT])([this, &f, &a, &b](auto z) {
+                return this->vectorBinder<nT>(f, z, a, b);
+            }, a[nT], b[nT]);
     }
 
     template<int T_N> 
     inline Real MultidimIntegral::vectorBinder (
-        const ext::function<Real (const std::vector<Real>&)>& f,
+        const std::function<Real (const std::vector<Real>&)>& f,
         Real z,
         const std::vector<Real>& a,
         const std::vector<Real>& b) const 
@@ -158,10 +155,9 @@ namespace QuantLib {
 
     template<Size depth>
     void MultidimIntegral::spawnFcts() const {
-        using namespace ext::placeholders;
-        integrationLevelEntries_[depth-1] =
-          ext::bind(&MultidimIntegral::integrate<depth-1>, this, 
-            _1, _2, _3);
+        integrationLevelEntries_[depth-1] = [this](const auto& f, const auto& a, const auto& b) {
+            return this->integrate<depth-1>(f, a, b);
+        };
         spawnFcts<depth-1>();
     }
 

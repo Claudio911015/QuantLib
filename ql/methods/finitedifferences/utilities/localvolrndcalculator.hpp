@@ -1,7 +1,7 @@
 /* -*- mode: c++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
 
 /*
- Copyright (C) 2015 Johannes Goettker-Schnetmann
+ Copyright (C) 2015 Johannes Göttker-Schnetmann
  Copyright (C) 2015 Klaus Spanderen
 
  This file is part of QuantLib, a free-software/open-source library
@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -43,43 +43,42 @@ namespace QuantLib {
 	class LocalVolRNDCalculator : public RiskNeutralDensityCalculator,
 								  public LazyObject {
 	  public:
-		LocalVolRNDCalculator(
-			const ext::shared_ptr<Quote>& spot,
-			const ext::shared_ptr<YieldTermStructure>& rTS,
-			const ext::shared_ptr<YieldTermStructure>& qTS,
-			const ext::shared_ptr<LocalVolTermStructure>& localVol,
-			Size xGrid = 101, Size tGrid = 51,
-			Real x0Density = 0.1,
-			Real localVolProbEps = 1e-6,
-			Size maxIter = 10000,
-			Time gaussianStepSize = -Null<Time>());
+            LocalVolRNDCalculator(ext::shared_ptr<Quote> spot,
+                                  ext::shared_ptr<YieldTermStructure> rTS,
+                                  ext::shared_ptr<YieldTermStructure> qTS,
+                                  const ext::shared_ptr<LocalVolTermStructure>& localVol,
+                                  Size xGrid = 101,
+                                  Size tGrid = 51,
+                                  Real x0Density = 0.1,
+                                  Real localVolProbEps = 1e-6,
+                                  Size maxIter = 10000,
+                                  Time gaussianStepSize = -Null<Time>());
 
-		LocalVolRNDCalculator(
-			const ext::shared_ptr<Quote>& spot,
-			const ext::shared_ptr<YieldTermStructure>& rTS,
-			const ext::shared_ptr<YieldTermStructure>& qTS,
-			const ext::shared_ptr<LocalVolTermStructure>& localVol,
-			const ext::shared_ptr<TimeGrid>& timeGrid,
-			Size xGrid = 101,
-			Real x0Density = 0.1,
-			Real eps = 1e-6,
-			Size maxIter = 10000,
-			Time gaussianStepSize = -Null<Time>());
+            LocalVolRNDCalculator(ext::shared_ptr<Quote> spot,
+                                  ext::shared_ptr<YieldTermStructure> rTS,
+                                  ext::shared_ptr<YieldTermStructure> qTS,
+                                  ext::shared_ptr<LocalVolTermStructure> localVol,
+                                  const ext::shared_ptr<TimeGrid>& timeGrid,
+                                  Size xGrid = 101,
+                                  Real x0Density = 0.1,
+                                  Real eps = 1e-6,
+                                  Size maxIter = 10000,
+                                  Time gaussianStepSize = -Null<Time>());
 
-		Real pdf(Real x, Time t) const;
-		Real cdf(Real x, Time t) const;
-		Real invcdf(Real p, Time t) const;
+            Real pdf(Real x, Time t) const override;
+            Real cdf(Real x, Time t) const override;
+            Real invcdf(Real p, Time t) const override;
 
-		ext::shared_ptr<TimeGrid> timeGrid() const;
-		ext::shared_ptr<Fdm1dMesher> mesher(Time t) const;
-		Disposable<std::vector<Size> > rescaleTimeSteps() const;
+            ext::shared_ptr<TimeGrid> timeGrid() const;
+            ext::shared_ptr<Fdm1dMesher> mesher(Time t) const;
+            std::vector<Size> rescaleTimeSteps() const;
 
 	  protected:
-		void performCalculations() const;
+            void performCalculations() const override;
 
-	  private:
+          private:
 		Real probabilityInterpolation(Size idx, Real x) const;
-		Disposable<Array> rescalePDF(const Array& x, const Array& p) const;
+		Array rescalePDF(const Array& x, const Array& p) const;
 
 
 		const Size xGrid_, tGrid_;

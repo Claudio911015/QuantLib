@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -27,7 +27,6 @@
 
 #include <ql/processes/hestonprocess.hpp>
 #include <ql/processes/hullwhiteprocess.hpp>
-#include <ql/processes/jointstochasticprocess.hpp>
 #include <ql/models/shortrate/onefactormodels/hullwhite.hpp>
 
 namespace QuantLib {
@@ -49,25 +48,23 @@ namespace QuantLib {
           Real corrEquityShortRate,
           Discretization discretization = BSMHullWhite);
 
-        Size size() const;
-        Disposable<Array> initialValues() const;
-        Disposable<Array> drift(Time t, const Array& x) const;
-        Disposable<Matrix> diffusion(Time t, const Array& x) const;
-        Disposable<Array> apply(const Array& x0, const Array& dx) const;
+        Size size() const override;
+        Array initialValues() const override;
+        Array drift(Time t, const Array& x) const override;
+        Matrix diffusion(Time t, const Array& x) const override;
+        Array apply(const Array& x0, const Array& dx) const override;
 
-        Disposable<Array> evolve(Time t0, const Array& x0,
-                                 Time dt, const Array& dw) const;
+        Array evolve(Time t0, const Array& x0, Time dt, const Array& dw) const override;
 
         DiscountFactor numeraire(Time t, const Array& x) const;
 
         const ext::shared_ptr<HestonProcess>& hestonProcess() const;
-        const ext::shared_ptr<HullWhiteForwardProcess>& 
-                                                    hullWhiteProcess() const;
+        const ext::shared_ptr<HullWhiteForwardProcess>& hullWhiteProcess() const;
 
         Real eta() const;
-        Time time(const Date& date) const;
+        Time time(const Date& date) const override;
         Discretization discretization() const;
-        void update();
+        void update() override;
 
       protected:
         const ext::shared_ptr<HestonProcess> hestonProcess_;

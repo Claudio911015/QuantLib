@@ -11,15 +11,15 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-/*! \file energycommodity.hpp
-    \brief Energy commodity
+/*! \file unitofmeasureconversion.hpp
+    \brief Unit of measure conversion
 */
 
 #ifndef quantlib_unit_of_measure_conversion_hpp
@@ -40,10 +40,10 @@ namespace QuantLib {
         };
         //! \name Constructors
         //@{
-        UnitOfMeasureConversion();
+        UnitOfMeasureConversion() = default;
         /*! the conversionFactor \f$ r \f$ is given with the
             convention that a unit of the source is worth \f$ r \f$
-            units of the target.
+            units of the target. It must be positive.
         */
         UnitOfMeasureConversion(const CommodityType& commodityType,
                                 const UnitOfMeasure& source,
@@ -104,8 +104,6 @@ namespace QuantLib {
     };
 
     // inline definitions
-
-    inline UnitOfMeasureConversion::UnitOfMeasureConversion() {}
 
     inline const CommodityType& UnitOfMeasureConversion::commodityType() const {
         return data_->commodityType;

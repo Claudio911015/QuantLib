@@ -10,48 +10,46 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "fdcev.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
-
-#include <ql/math/functional.hpp>
 #include <ql/math/randomnumbers/rngtraits.hpp>
 #include <ql/math/integrals/gausslobattointegral.hpp>
 #include <ql/math/statistics/generalstatistics.hpp>
 #include <ql/pricingengines/vanilla/analyticcevengine.hpp>
 #include <ql/pricingengines/vanilla/fdcevvanillaengine.hpp>
-
 #include <ql/methods/finitedifferences/utilities/cevrndcalculator.hpp>
-
-#include <boost/make_shared.hpp>
+#include <ql/shared_ptr.hpp>
 
 using namespace QuantLib;
 using boost::unit_test_framework::test_suite;
 
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
-namespace {
-    class ExpectationFct {
-      public:
-        ExpectationFct(const CEVRNDCalculator& calculator, Time t)
-        : t_(t), calculator_(calculator) { }
+BOOST_AUTO_TEST_SUITE(FdCevTests)
 
-        Real operator()(Real f) const { return f*calculator_.pdf(f, t_); }
+class ExpectationFct {
+  public:
+    ExpectationFct(const CEVRNDCalculator& calculator, Time t)
+    : t_(t), calculator_(calculator) { }
 
-      private:
-        const Time t_;
-        const CEVRNDCalculator& calculator_;
-    };
-}
+    Real operator()(Real f) const { return f*calculator_.pdf(f, t_); }
 
-void FdCevTest::testLocalMartingale() {
+  private:
+    const Time t_;
+    const CEVRNDCalculator& calculator_;
+};
+
+
+BOOST_AUTO_TEST_CASE(testLocalMartingale) {
     BOOST_TEST_MESSAGE(
-        "Testing local martingale property of CEV process with PDF ...");
+        "Testing local martingale property of CEV process with PDF...");
 
     const Time t = 1.0;
 
@@ -59,8 +57,7 @@ void FdCevTest::testLocalMartingale() {
     const Real alpha = 1.75;
     const Real betas[] = {-2.4, 0.23, 0.9, 1.1, 1.5};
 
-    for (Size i=0; i < LENGTH(betas); ++i) {
-        const Real beta = betas[i];
+    for (Real beta : betas) {
         const CEVRNDCalculator rndCalculator(f0, alpha, beta);
 
         const Real eps = 1e-10;
@@ -128,11 +125,9 @@ void FdCevTest::testLocalMartingale() {
     }
 }
 
-void FdCevTest::testFdmCevOp() {
+BOOST_AUTO_TEST_CASE(testFdmCevOp) {
     BOOST_TEST_MESSAGE(
             "Testing FDM constant elasticity of variance (CEV) operator...");
-
-    SavedSettings backup;
 
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
@@ -146,22 +141,18 @@ void FdCevTest::testFdmCevOp() {
     const ext::shared_ptr<Exercise> exercise =
         ext::make_shared<EuropeanExercise>(maturityDate);
 
-    for (Size i=0; i < LENGTH(optionTypes); ++i) {
-        const Option::Type optionType = optionTypes[i];
-
-        const ext::shared_ptr<PlainVanillaPayoff> payoff =
+    for (auto optionType : optionTypes) {
+        const auto payoff =
             ext::make_shared<PlainVanillaPayoff>(optionType, strike);
 
-        const ext::shared_ptr<YieldTermStructure> rTS =
+        const auto rTS =
             flatRate(today, 0.15, dc);
 
         const Real f0 = 2.1;
         const Real alpha = 0.75;
 
         const Real betas[] = { -2.0, -0.5, 0.45, 0.6, 0.9, 1.45 };
-        for (Size j=0; j < LENGTH(betas); ++j) {
-
-            const Real beta = betas[j];
+        for (Real beta : betas) {
 
             VanillaOption option(payoff, exercise);
             option.setPricingEngine(ext::make_shared<AnalyticCEVEngine>(
@@ -212,13 +203,6 @@ void FdCevTest::testFdmCevOp() {
     }
 }
 
+BOOST_AUTO_TEST_SUITE_END()
 
-test_suite* FdCevTest::suite(SpeedLevel speed) {
-    test_suite* suite = BOOST_TEST_SUITE("Finite Difference CEV tests");
-
-
-    suite->add(QUANTLIB_TEST_CASE(&FdCevTest::testLocalMartingale));
-    suite->add(QUANTLIB_TEST_CASE(&FdCevTest::testFdmCevOp));
-
-    return suite;
-}
+BOOST_AUTO_TEST_SUITE_END()

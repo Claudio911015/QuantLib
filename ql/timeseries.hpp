@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -28,12 +28,14 @@
 #include <ql/time/date.hpp>
 #include <ql/utilities/null.hpp>
 #include <ql/errors.hpp>
-#include <ql/functional.hpp>
 #include <boost/iterator/transform_iterator.hpp>
-#include <boost/iterator/reverse_iterator.hpp>
-#include <boost/utility.hpp>
+#include <functional>
+#include <iterator>
+#include <algorithm>
 #include <map>
 #include <vector>
+#include <type_traits>
+#include <utility>
 
 namespace QuantLib {
 
@@ -55,7 +57,7 @@ namespace QuantLib {
         mutable Container values_;
       public:
         /*! Default constructor */
-        TimeSeries() {}
+        TimeSeries() = default;
         /*! This constructor initializes the history with a set of
             values passed as two sequences, the first containing dates
             and the second containing corresponding values.
@@ -93,15 +95,14 @@ namespace QuantLib {
         //@{
         //! returns the (possibly null) datum corresponding to the given date
         T operator[](const Date& d) const {
-            if (values_.find(d) != values_.end())
-                return values_[d];
-            else
+            auto found = values_.find(d);
+            if (found == values_.cend())
                 return Null<T>();
+            return found->second;
         }
         T& operator[](const Date& d) {
-            if (values_.find(d) == values_.end())
-                values_[d] = Null<T>();
-            return values_[d];
+            auto found = values_.insert(std::pair<Date, T>(d, Null<T>())).first;
+            return found->second;
         }
         //@}
 
@@ -118,7 +119,7 @@ namespace QuantLib {
         // containers.
         template <class container, class iterator_category>
         struct reverse {
-            typedef boost::reverse_iterator<typename container::const_iterator>
+            typedef std::reverse_iterator<typename container::const_iterator>
                                                        const_reverse_iterator;
             reverse(const container& c) : c_(c) {}
             const_reverse_iterator rbegin() const {
@@ -144,14 +145,10 @@ namespace QuantLib {
 
         // The following typedef enables reverse iterators for
         // bidirectional_iterator_tag category.
-        typedef typename boost::mpl::if_ <
-            boost::mpl::or_ <
-                boost::is_same<iterator_category,
-                               std::bidirectional_iterator_tag>,
-                boost::is_base_of<std::bidirectional_iterator_tag,
-                                  iterator_category> >,
-            std::bidirectional_iterator_tag, 
-            std::input_iterator_tag>::type enable_reverse;
+        typedef std::conditional_t<
+                std::is_same_v<iterator_category, std::bidirectional_iterator_tag> ||
+                std::is_base_of_v<std::bidirectional_iterator_tag, iterator_category>,
+            std::bidirectional_iterator_tag, std::input_iterator_tag> enable_reverse;
 
         typedef typename
         reverse<Container, enable_reverse>::const_reverse_iterator
@@ -169,56 +166,25 @@ namespace QuantLib {
         }
         const_reverse_iterator rbegin() const { return crbegin(); }
         const_reverse_iterator rend() const { return crend(); }
+
+        //! returns an iterator to the first entry with date not earlier than \p d
+        template <class C = Container,
+                  std::enable_if_t<std::is_same_v<C, Container>, int> = 0>
+        auto lower_bound(const Date& d) const
+            -> decltype(std::declval<const C&>().lower_bound(
+                std::declval<const Date&>())) {
+            return std::as_const(values_).lower_bound(d);
+        }
         //@}
 
       private:
         typedef typename Container::value_type container_value_type;
-        typedef ext::function<Date(const container_value_type&)>
+        typedef std::function<Date(const container_value_type&)>
                                                               projection_time;
-        typedef ext::function<T(const container_value_type&)>
+        typedef std::function<T(const container_value_type&)>
                                                              projection_value;
 
       public:
-        //! \name Projection iterators
-        //@{
-
-        typedef boost::transform_iterator<projection_time, const_iterator>
-                                                          const_time_iterator;
-        typedef boost::transform_iterator<projection_value, const_iterator>
-                                                         const_value_iterator;
-        typedef boost::transform_iterator<projection_time,
-                                          const_reverse_iterator>
-                                                  const_reverse_time_iterator;
-        typedef boost::transform_iterator<projection_value,
-                                          const_reverse_iterator>
-                                                 const_reverse_value_iterator;
-
-        const_value_iterator cbegin_values() const {
-            return const_value_iterator(cbegin(), get_value);
-        }
-        const_value_iterator cend_values() const {
-            return const_value_iterator(cend(), get_value);
-        }
-        const_reverse_value_iterator crbegin_values() const {
-            return const_reverse_value_iterator(crbegin(), get_value);
-        }
-        const_reverse_value_iterator crend_values() const {
-            return const_reverse_value_iterator(crend(), get_value);
-        }
-
-        const_time_iterator cbegin_time() const {
-            return const_time_iterator(cbegin(), get_time);
-        }
-        const_time_iterator cend_time() const {
-            return const_time_iterator(cend(), get_time);
-        }
-        const_reverse_time_iterator crbegin_time() const {
-            return const_reverse_time_iterator(crbegin(), get_time);
-        }
-        const_reverse_time_iterator crend_time() const {
-            return const_reverse_time_iterator(crend(), get_time);
-        }
-
         //! \name Utilities
         //@{
         const_iterator find(const Date&);
@@ -277,7 +243,7 @@ namespace QuantLib {
     template <class T, class C>
     inline typename TimeSeries<T,C>::const_iterator
     TimeSeries<T,C>::find(const Date& d) {
-        const_iterator i = values_.find(d);
+        auto i = values_.find(d);
         if (i == values_.end()) {
             values_[d] = Null<T>();
             i = values_.find(d);

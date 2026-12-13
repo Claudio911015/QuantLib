@@ -11,40 +11,93 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "doublebarrieroption.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/time/calendars/nullcalendar.hpp>
-#include <ql/time/calendars/target.hpp>
-#include <ql/time/daycounters/actual360.hpp>
+#include <ql/experimental/barrieroption/binomialdoublebarrierengine.hpp>
+#include <ql/experimental/barrieroption/mcdoublebarrierengine.hpp>
+#include <ql/experimental/barrieroption/suowangdoublebarrierengine.hpp>
+#include <ql/experimental/barrieroption/vannavolgadoublebarrierengine.hpp>
+#include <ql/instruments/doublebarrieroption.hpp>
+#include <ql/instruments/vanillaoption.hpp>
 #include <ql/math/functional.hpp>
 #include <ql/math/interpolations/bicubicsplineinterpolation.hpp>
+#include <ql/models/equity/hestonmodel.hpp>
+#include <ql/pricingengines/barrier/analyticdoublebarrierbinaryengine.hpp>
+#include <ql/pricingengines/barrier/analyticdoublebarrierengine.hpp>
+#include <ql/pricingengines/barrier/fdhestondoublebarrierengine.hpp>
 #include <ql/pricingengines/blackformula.hpp>
-#include <ql/experimental/barrieroption/doublebarrieroption.hpp>
-#include <ql/experimental/barrieroption/analyticdoublebarrierengine.hpp>
-#include <ql/experimental/barrieroption/binomialdoublebarrierengine.hpp>
-#include <ql/experimental/barrieroption/wulinyongdoublebarrierengine.hpp>
-#include <ql/experimental/barrieroption/vannavolgadoublebarrierengine.hpp>
-#include <ql/experimental/finitedifferences/fdhestondoublebarrierengine.hpp>
-#include <ql/termstructures/yield/zerocurve.hpp>
-#include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
+#include <ql/pricingengines/vanilla/binomialengine.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
 #include <ql/termstructures/volatility/equityfx/blackvariancecurve.hpp>
 #include <ql/termstructures/volatility/equityfx/blackvariancesurface.hpp>
+#include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/termstructures/yield/zerocurve.hpp>
+#include <ql/time/calendars/nullcalendar.hpp>
+#include <ql/time/calendars/target.hpp>
+#include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/utilities/dataformatters.hpp>
-#include <ql/instruments/vanillaoption.hpp>
-#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
-#include <ql/models/equity/hestonmodel.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
+
+BOOST_AUTO_TEST_SUITE(DoubleBarrierOptionTests)
+
+BOOST_AUTO_TEST_CASE(testBinomialExerciseAtMaturity) {
+
+    BOOST_TEST_MESSAGE("Testing binomial double-barrier exercise at maturity...");
+
+    Date today(21, September, 2026);
+    Settings::instance().evaluationDate() = today;
+    DayCounter dc = Actual365Fixed();
+    Date maturity = today + 91;
+    auto spot = ext::make_shared<SimpleQuote>(100.0);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(spot), Handle<YieldTermStructure>(flatRate(today, 0.0, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.05, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.15, dc)));
+    auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 85.0);
+    auto europeanExercise = ext::make_shared<EuropeanExercise>(maturity);
+    auto americanExercise = ext::make_shared<AmericanExercise>(today, maturity);
+    Size timeSteps = 51;
+    auto engine = ext::make_shared<
+        BinomialDoubleBarrierEngine<CoxRossRubinstein, DiscretizedDoubleBarrierOption>>(
+            process, timeSteps);
+    VanillaOption vanilla(payoff, europeanExercise);
+    vanilla.setPricingEngine(
+        ext::make_shared<BinomialVanillaEngine<CoxRossRubinstein>>(process, timeSteps));
+    Real expected = vanilla.NPV();
+    Real tolerance = 1.0e-10;
+
+    // All stock nodes lie between 58 and 171, so neither barrier can knock out.
+    DoubleBarrierOption european(DoubleBarrier::KnockOut, 1.0, 1000.0, 0.0,
+                                 payoff, europeanExercise);
+    DoubleBarrierOption american(DoubleBarrier::KnockOut, 1.0, 1000.0, 0.0,
+                                 payoff, americanExercise);
+    european.setPricingEngine(engine);
+    american.setPricingEngine(engine);
+    Real europeanValue = european.NPV();
+    Real americanValue = american.NPV();
+    BOOST_CHECK_MESSAGE(std::fabs(europeanValue - expected) <= tolerance,
+                        "European double-barrier value " << europeanValue
+                        << " differs from vanilla value " << expected);
+    BOOST_CHECK_MESSAGE(std::fabs(americanValue - expected) <= tolerance,
+                        "Non-dividend-paying American double-barrier value " << americanValue
+                        << " differs from vanilla value " << expected);
+}
+
+#undef REPORT_FAILURE
 #define REPORT_FAILURE(greekName, barrierType, barrierlo, barrierhi, \
                        payoff, exercise, s, q, r, today, v, expected, \
                        calculated, error, tolerance) \
@@ -66,6 +119,7 @@ using namespace boost::unit_test_framework;
                << "    error:            " << error << "\n" \
                << "    tolerance:        " << tolerance);
 
+#undef REPORT_FAILURE_VANNAVOLGA
 #define REPORT_FAILURE_VANNAVOLGA(greekName, barrierType, \
                                   barrier1, barrier2, rebate, payoff, \
                                   exercise, s, q, r, today, \
@@ -94,47 +148,50 @@ using namespace boost::unit_test_framework;
                << "    error:            " << error << "\n" \
                << "    tolerance:        " << tolerance);
 
-namespace {
+#undef REPORT_FAILURE_DOUBLE_BARRIER_MC
+#define REPORT_FAILURE_DOUBLE_BARRIER_MC(analytical, monteCarlo, diff) \
+    BOOST_ERROR("\n" <<"Double Barrier Option " \
+                << "Threshold exceeded: " << diff << "\n" \
+                << "Analytical: " << analytical << "\n" \
+                << "Monte Carlo: " << monteCarlo << "\n");
 
-    struct NewBarrierOptionData {
-        DoubleBarrier::Type barrierType;
-        Real barrierlo;
-        Real barrierhi;
-        Option::Type type;
-        Exercise::Type exType;
-        Real strike;
-        Real s;        // spot
-        Rate q;        // dividend
-        Rate r;        // risk-free rate
-        Time t;        // time to maturity
-        Volatility v;  // volatility
-        Real result;   // result
-        Real tol;      // tolerance
-    };
+struct NewBarrierOptionData {
+    DoubleBarrier::Type barrierType;
+    Real barrierlo;
+    Real barrierhi;
+    Option::Type type;
+    Exercise::Type exType;
+    Real strike;
+    Real s;        // spot
+    Rate q;        // dividend
+    Rate r;        // risk-free rate
+    Time t;        // time to maturity
+    Volatility v;  // volatility
+    Real result;   // result
+    Real tol;      // tolerance
+};
 
-    struct DoubleBarrierFxOptionData {
-        DoubleBarrier::Type barrierType;
-        Real barrier1;
-        Real barrier2;
-        Real rebate;
-        Option::Type type;
-        Real strike;
-        Real s;                 // spot
-        Rate q;                 // dividend
-        Rate r;                 // risk-free rate
-        Time t;                 // time to maturity
-        Volatility vol25Put;    // 25 delta put vol
-        Volatility volAtm;      // atm vol
-        Volatility vol25Call;   // 25 delta call vol
-        Volatility v;           // volatility at strike
-        Real result;            // result
-        Real tol;               // tolerance
-    };
-
-}
+struct DoubleBarrierFxOptionData {
+    DoubleBarrier::Type barrierType;
+    Real barrier1;
+    Real barrier2;
+    Real rebate;
+    Option::Type type;
+    Real strike;
+    Real s;                 // spot
+    Rate q;                 // dividend
+    Rate r;                 // risk-free rate
+    Time t;                 // time to maturity
+    Volatility vol25Put;    // 25 delta put vol
+    Volatility volAtm;      // atm vol
+    Volatility vol25Call;   // 25 delta call vol
+    Volatility v;           // volatility at strike
+    Real result;            // result
+    Real tol;               // tolerance
+};
 
 
-void DoubleBarrierOptionTest::testEuropeanHaugValues() {
+BOOST_AUTO_TEST_CASE(testEuropeanHaugValues) {
 
     BOOST_TEST_MESSAGE("Testing double barrier european options against Haug's values...");
 
@@ -259,25 +316,24 @@ void DoubleBarrierOptionTest::testEuropeanHaugValues() {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
-    for (Size i=0; i<LENGTH(values); i++) {
-        Date exDate = today + Integer(values[i].t*360+0.5);
+    for (auto& value : values) {
+        Date exDate = today + timeToDays(value.t);
         ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
 
-        spot ->setValue(values[i].s);
-        qRate->setValue(values[i].q); 
-        rRate->setValue(values[i].r);
-        vol  ->setValue(values[i].v);
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vol->setValue(value.v);
 
-        ext::shared_ptr<StrikedTypePayoff> payoff(new
-            PlainVanillaPayoff(values[i].type, values[i].strike));
+        ext::shared_ptr<StrikedTypePayoff> payoff(new PlainVanillaPayoff(value.type, value.strike));
 
         ext::shared_ptr<BlackScholesMertonProcess> stochProcess(new
             BlackScholesMertonProcess(Handle<Quote>(spot),
@@ -285,13 +341,9 @@ void DoubleBarrierOptionTest::testEuropeanHaugValues() {
                                       Handle<YieldTermStructure>(rTS),
                                       Handle<BlackVolTermStructure>(volTS)));
 
-        DoubleBarrierOption opt(
-                values[i].barrierType,
-                values[i].barrierlo,
-                values[i].barrierhi,
-                0,   // no rebate
-                payoff,
-                exercise);
+        DoubleBarrierOption opt(value.barrierType, value.barrierlo, value.barrierhi,
+                                0, // no rebate
+                                payoff, exercise);
 
         // Ikeda/Kunitomo engine
         ext::shared_ptr<PricingEngine> engine(
@@ -299,28 +351,26 @@ void DoubleBarrierOptionTest::testEuropeanHaugValues() {
         opt.setPricingEngine(engine);
 
         Real calculated = opt.NPV();
-        Real expected = values[i].result;
+        Real expected = value.result;
         Real error = std::fabs(calculated-expected);
-        if (error>values[i].tol) {
-            REPORT_FAILURE("Ikeda/Kunitomo value", values[i].barrierType, values[i].barrierlo,
-                           values[i].barrierhi, payoff, exercise, values[i].s,
-                           values[i].q, values[i].r, today, values[i].v,
-                           expected, calculated, error, values[i].tol);
+        if (error > value.tol) {
+            REPORT_FAILURE("Ikeda/Kunitomo value", value.barrierType, value.barrierlo,
+                           value.barrierhi, payoff, exercise, value.s, value.q, value.r, today,
+                           value.v, expected, calculated, error, value.tol);
         }
 
         // Wulin Suo/Yong Wang engine
         engine = ext::shared_ptr<PricingEngine>(
-                                     new WulinYongDoubleBarrierEngine(stochProcess));
+                                     new SuoWangDoubleBarrierEngine(stochProcess));
         opt.setPricingEngine(engine);
 
         calculated = opt.NPV();
-        expected = values[i].result;
+        expected = value.result;
         error = std::fabs(calculated-expected);
-        if (error>values[i].tol) {
-            REPORT_FAILURE("Wulin/Yong value", values[i].barrierType, values[i].barrierlo,
-                           values[i].barrierhi, payoff, exercise, values[i].s,
-                           values[i].q, values[i].r, today, values[i].v,
-                           expected, calculated, error, values[i].tol);
+        if (error > value.tol) {
+            REPORT_FAILURE("Wulin/Yong value", value.barrierType, value.barrierlo, value.barrierhi,
+                           payoff, exercise, value.s, value.q, value.r, today, value.v, expected,
+                           calculated, error, value.tol);
         }
 
         engine = ext::shared_ptr<PricingEngine>(
@@ -329,15 +379,13 @@ void DoubleBarrierOptionTest::testEuropeanHaugValues() {
                                                                  300));
         opt.setPricingEngine(engine);
         calculated = opt.NPV();
-        expected = values[i].result;
+        expected = value.result;
         error = std::fabs(calculated-expected);
         double tol = 0.28;
         if (error>tol) {
-            REPORT_FAILURE("Binomial value", values[i].barrierType, 
-                           values[i].barrierlo, values[i].barrierhi, payoff, 
-                           exercise, values[i].s, values[i].q, values[i].r, 
-                           today, values[i].v, expected, calculated, error, 
-                           tol);
+            REPORT_FAILURE("Binomial value", value.barrierType, value.barrierlo, value.barrierhi,
+                           payoff, exercise, value.s, value.q, value.r, today, value.v, expected,
+                           calculated, error, tol);
         }
 
         engine = ext::shared_ptr<PricingEngine>(
@@ -346,49 +394,261 @@ void DoubleBarrierOptionTest::testEuropeanHaugValues() {
                                                 stochProcess, 300));
         opt.setPricingEngine(engine);
         calculated = opt.NPV();
-        expected = values[i].result;
+        expected = value.result;
         error = std::fabs(calculated-expected);
         tol = 0.033; // error one order of magnitude lower than plain binomial
         if (error>tol) {
-            REPORT_FAILURE("Binomial (Derman) value", values[i].barrierType, 
-                           values[i].barrierlo, values[i].barrierhi, payoff, 
-                           exercise, values[i].s, values[i].q, values[i].r, 
-                           today, values[i].v, expected, calculated, error, 
-                           tol);
+            REPORT_FAILURE("Binomial (Derman) value", value.barrierType, value.barrierlo,
+                           value.barrierhi, payoff, exercise, value.s, value.q, value.r, today,
+                           value.v, expected, calculated, error, tol);
         }
 
-        if (values[i].barrierType == DoubleBarrier::KnockOut) {
+        if (value.barrierType == DoubleBarrier::KnockOut) {
             engine = ext::make_shared<FdHestonDoubleBarrierEngine>(
                 ext::make_shared<HestonModel>(
                     ext::make_shared<HestonProcess>(
                         Handle<YieldTermStructure>(rTS),
                         Handle<YieldTermStructure>(qTS),
                         Handle<Quote>(spot),
-                        square<Real>()(vol->value()), 1.0,
-                        square<Real>()(vol->value()), 0.001, 0.0)), 251, 76, 3);
+                        squared(vol->value()), 1.0,
+                        squared(vol->value()), 0.001, 0.0)), 251, 76, 3);
 
             opt.setPricingEngine(engine);
             calculated = opt.NPV();
-            expected = values[i].result;
+            expected = value.result;
             error = std::fabs(calculated-expected);
 
             tol = 0.025; // error one order of magnitude lower than plain binomial
             if (error>tol) {
-                REPORT_FAILURE("Heston value", values[i].barrierType,
-                               values[i].barrierlo, values[i].barrierhi, payoff,
-                               exercise, values[i].s, values[i].q, values[i].r,
-                               today, values[i].v, expected, calculated, error,
-                               tol);
+                REPORT_FAILURE("Heston value", value.barrierType, value.barrierlo, value.barrierhi,
+                               payoff, exercise, value.s, value.q, value.r, today, value.v,
+                               expected, calculated, error, tol);
             }
         }
     }
 }
 
-void DoubleBarrierOptionTest::testVannaVolgaDoubleBarrierValues() {
+BOOST_AUTO_TEST_CASE(testStrikesOutsideCorridor) {
+    BOOST_TEST_MESSAGE("Testing double-barrier options with strikes outside the corridor...");
+
+    const Date today(1, January, 2026);
+    Settings::instance().evaluationDate() = today;
+    const DayCounter dc = Actual365Fixed();
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, 0.04, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.08, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.25, dc)));
+    auto engine = ext::make_shared<AnalyticDoubleBarrierEngine>(process);
+    const Real lower = 80.0, upper = 120.0;
+    const Real tolerance = 1.0e-10;
+
+    struct Case {
+        Option::Type type;
+        Real strike;
+        Integer days;
+    };
+    const Case cases[] = {{Option::Call, 70.0, 365}, {Option::Call, 72.0, 182},
+                          {Option::Put, 132.0, 182}, {Option::Put, 130.0, 365},
+                          {Option::Call, 132.0, 365}, {Option::Put, 70.0, 365},
+                          {Option::Call, 120.0, 365}, {Option::Put, 80.0, 365}};
+
+    for (const auto& c : cases) {
+        auto exercise = ext::make_shared<EuropeanExercise>(today + c.days);
+        auto payoff = ext::make_shared<PlainVanillaPayoff>(c.type, c.strike);
+        Real expected = 0.0;
+        if ((c.type == Option::Call && c.strike < lower) ||
+            (c.type == Option::Put && c.strike > upper)) {
+            const Real boundary = c.type == Option::Call ? lower : upper;
+            DoubleBarrierOption atBoundary(
+                DoubleBarrier::KnockOut, lower, upper, 0.0,
+                ext::make_shared<PlainVanillaPayoff>(c.type, boundary), exercise);
+            atBoundary.setPricingEngine(engine);
+            DoubleBarrierOption noTouch(
+                DoubleBarrier::KnockOut, lower, upper, 0.0,
+                ext::make_shared<CashOrNothingPayoff>(Option::Call, 0.0, 1.0), exercise);
+            noTouch.setPricingEngine(ext::make_shared<AnalyticDoubleBarrierBinaryEngine>(process));
+            // On survival, C(K) = C(L) + (L-K) and P(K) = P(U) + (K-U).
+            expected = atBoundary.NPV() + std::fabs(c.strike - boundary) * noTouch.NPV();
+        }
+
+        DoubleBarrierOption knockOut(DoubleBarrier::KnockOut, lower, upper, 0.0,
+                                     payoff, exercise);
+        knockOut.setPricingEngine(engine);
+        const Real calculated = knockOut.NPV();
+        BOOST_CHECK_MESSAGE(std::fabs(calculated - expected) < tolerance,
+                            c.type << " strike " << c.strike << ", " << c.days
+                                   << " days: expected " << expected << ", calculated "
+                                   << calculated);
+
+        VanillaOption vanilla(payoff, exercise);
+        vanilla.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process));
+        DoubleBarrierOption knockIn(DoubleBarrier::KnockIn, lower, upper, 0.0,
+                                    payoff, exercise);
+        knockIn.setPricingEngine(engine);
+        BOOST_CHECK_MESSAGE(std::fabs(knockIn.NPV() - (vanilla.NPV() - expected)) < tolerance,
+                            "Knock-in parity failed for " << c.type << " strike " << c.strike);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testLowVolatility) {
+    BOOST_TEST_MESSAGE("Testing double-barrier options with low volatility...");
+
+    const Date today(1, January, 2026);
+    Settings::instance().evaluationDate() = today;
+    const DayCounter dc = Actual365Fixed();
+    auto exercise = ext::make_shared<EuropeanExercise>(today + 365);
+    for (auto type : {Option::Call, Option::Put}) {
+        const Rate rate = type == Option::Call ? 0.05 : -0.05;
+        auto process = ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+            Handle<YieldTermStructure>(flatRate(today, 0.0, dc)),
+            Handle<YieldTermStructure>(flatRate(today, rate, dc)),
+            Handle<BlackVolTermStructure>(flatVol(today, 0.01, dc)));
+        auto payoff = ext::make_shared<PlainVanillaPayoff>(type, 100.0);
+        DoubleBarrierOption option(DoubleBarrier::KnockOut, 80.0, 120.0, 0.0,
+                                   payoff, exercise);
+        option.setPricingEngine(ext::make_shared<AnalyticDoubleBarrierEngine>(process, 1));
+        VanillaOption vanilla(payoff, exercise);
+        vanilla.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process));
+        // Barrier-hit probabilities are negligible at this volatility, so the
+        // vanilla prices (4.87705760207 and 5.12710969242) are independent references.
+        BOOST_CHECK_MESSAGE(std::fabs(option.NPV() - vanilla.NPV()) < 1.0e-10,
+                            type << ": expected " << vanilla.NPV()
+                                 << ", calculated " << option.NPV());
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testAnalyticRebate) {
+
+    BOOST_TEST_MESSAGE("Testing rebates in the analytic double-barrier engine...");
+
+    DayCounter dc = Actual360();
+    Date today = Settings::instance().evaluationDate();
+    Date exDate = today + 180;
+    const Real lo = 80.0, hi = 130.0, rebate = 3.0;
+
+    auto rRate = ext::make_shared<SimpleQuote>(0.05);
+    auto qRate = ext::make_shared<SimpleQuote>(0.02);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, qRate, dc)),
+        Handle<YieldTermStructure>(flatRate(today, rRate, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.25, dc)));
+
+    auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0);
+    auto exercise = ext::make_shared<EuropeanExercise>(exDate);
+    auto analytic = ext::make_shared<AnalyticDoubleBarrierEngine>(process);
+
+    // rebate value: price with the rebate minus price without it
+    auto rebateValue = [&](DoubleBarrier::Type type,
+                           const ext::shared_ptr<PricingEngine>& engine) {
+        DoubleBarrierOption withRebate(type, lo, hi, rebate, payoff, exercise);
+        DoubleBarrierOption withoutRebate(type, lo, hi, 0.0, payoff, exercise);
+        withRebate.setPricingEngine(engine);
+        withoutRebate.setPricingEngine(engine);
+        return withRebate.NPV() - withoutRebate.NPV();
+    };
+
+    // the rebate used to be ignored; compare with the lattice engine, which
+    // pays it at the hit for knock-outs and at expiry for knock-ins
+    auto lattice = ext::make_shared<
+        BinomialDoubleBarrierEngine<CoxRossRubinstein, DiscretizedDoubleBarrierOption> >(
+        process, 1000);
+    for (auto type : {DoubleBarrier::KnockOut, DoubleBarrier::KnockIn}) {
+        Real calculated = rebateValue(type, analytic);
+        Real expected = rebateValue(type, lattice);
+        if (std::fabs(calculated - expected) > 0.01)
+            BOOST_ERROR("failed to reproduce rebate value with the lattice engine:"
+                        << "\n    barrier type: " << type
+                        << "\n    calculated:   " << calculated
+                        << "\n    expected:     " << expected);
+    }
+
+    // with zero rates, the knock-out rebate (paid if a barrier is hit) and
+    // the knock-in rebate (paid if no barrier is hit) add up to the rebate
+    rRate->setValue(0.0);
+    qRate->setValue(0.0);
+    Real total = rebateValue(DoubleBarrier::KnockOut, analytic) +
+                 rebateValue(DoubleBarrier::KnockIn, analytic);
+    QL_CHECK_SMALL(total - rebate, 1.0e-8);
+
+    // with a smile, the rebate must use the same volatility as the option,
+    // i.e., the one at the option strike; the price must then be the same
+    // as with a flat volatility equal to that one
+    rRate->setValue(0.05);
+    qRate->setValue(0.02);
+    std::vector<Date> dates = {exDate, exDate + 180};
+    std::vector<Real> strikes = {80.0, 100.0, 120.0};
+    Matrix vols(3, 2);
+    vols[0][0] = 0.30; vols[1][0] = 0.25; vols[2][0] = 0.22;
+    vols[0][1] = 0.29; vols[1][1] = 0.24; vols[2][1] = 0.21;
+    auto smile = ext::make_shared<BlackVarianceSurface>(today, NullCalendar(), dates, strikes,
+                                                        vols, dc);
+    auto smileProcess = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, qRate, dc)),
+        Handle<YieldTermStructure>(flatRate(today, rRate, dc)),
+        Handle<BlackVolTermStructure>(smile));
+    auto flatProcess = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, qRate, dc)),
+        Handle<YieldTermStructure>(flatRate(today, rRate, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, smile->blackVol(exDate, 100.0), dc)));
+    for (auto type : {DoubleBarrier::KnockOut, DoubleBarrier::KnockIn}) {
+        DoubleBarrierOption option(type, lo, hi, rebate, payoff, exercise);
+        option.setPricingEngine(ext::make_shared<AnalyticDoubleBarrierEngine>(smileProcess));
+        Real calculated = option.NPV();
+        option.setPricingEngine(ext::make_shared<AnalyticDoubleBarrierEngine>(flatProcess));
+        Real expected = option.NPV();
+        if (std::fabs(calculated - expected) > 1.0e-10)
+            BOOST_ERROR("failed to use the volatility at the option strike for the rebate:"
+                        << "\n    barrier type: " << type
+                        << "\n    calculated:   " << calculated
+                        << "\n    expected:     " << expected);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testVannaVolgaRejectsRebate) {
+
+    BOOST_TEST_MESSAGE("Testing that the vanna-volga double-barrier engine rejects rebates...");
+
+    DayCounter dc = Actual360();
+    Date today = Settings::instance().evaluationDate();
+    const Time t = 2.0;
+    Date exDate = today + timeToDays(t, 365);
+
+    auto spot = ext::make_shared<SimpleQuote>(1.30265);
+    Handle<YieldTermStructure> qTS(flatRate(today, 0.0009418, dc));
+    Handle<YieldTermStructure> rTS(flatRate(today, 0.0039788, dc));
+    Handle<DeltaVolQuote> volAtm(ext::make_shared<DeltaVolQuote>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(0.09525)), DeltaVolQuote::Fwd, t,
+        DeltaVolQuote::AtmDeltaNeutral));
+    Handle<DeltaVolQuote> vol25Put(ext::make_shared<DeltaVolQuote>(
+        -0.25, Handle<Quote>(ext::make_shared<SimpleQuote>(0.10891)), t, DeltaVolQuote::Fwd));
+    Handle<DeltaVolQuote> vol25Call(ext::make_shared<DeltaVolQuote>(
+        0.25, Handle<Quote>(ext::make_shared<SimpleQuote>(0.09197)), t, DeltaVolQuote::Fwd));
+
+    auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 1.32238);
+    auto exercise = ext::make_shared<EuropeanExercise>(exDate);
+    auto engine = ext::make_shared<VannaVolgaDoubleBarrierEngine<AnalyticDoubleBarrierEngine> >(
+        volAtm, vol25Put, vol25Call, Handle<Quote>(spot), rTS, qTS);
+
+    for (auto type : {DoubleBarrier::KnockOut, DoubleBarrier::KnockIn}) {
+        DoubleBarrierOption withRebate(type, 1.0, 1.6, 0.01, payoff, exercise);
+        withRebate.setPricingEngine(engine);
+        BOOST_CHECK_EXCEPTION(withRebate.NPV(), Error,
+            ExpectedErrorMessage("rebates not supported by the vanna-volga double-barrier engine"));
+
+        DoubleBarrierOption withoutRebate(type, 1.0, 1.6, 0.0, payoff, exercise);
+        withoutRebate.setPricingEngine(engine);
+        BOOST_CHECK_NO_THROW(withoutRebate.NPV());
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testVannaVolgaDoubleBarrierValues) {
     BOOST_TEST_MESSAGE(
          "Testing double-barrier FX options against Vanna/Volga values...");
-
-    SavedSettings backup;
 
     DoubleBarrierFxOptionData values[] = {
 
@@ -424,71 +684,57 @@ void DoubleBarrierOptionTest::testVannaVolgaDoubleBarrierValues() {
     Date today(05, Mar, 2013);
     Settings::instance().evaluationDate() = today;
 
-    ext::shared_ptr<SimpleQuote> spot = ext::make_shared<SimpleQuote>(0.0);
-    ext::shared_ptr<SimpleQuote> qRate = ext::make_shared<SimpleQuote>(0.0);
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate = ext::make_shared<SimpleQuote>(0.0);
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol25Put = ext::make_shared<SimpleQuote>(0.0);
-    ext::shared_ptr<SimpleQuote> volAtm = ext::make_shared<SimpleQuote>(0.0);
-    ext::shared_ptr<SimpleQuote> vol25Call = ext::make_shared<SimpleQuote>(0.0);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol25Put = ext::make_shared<SimpleQuote>(0.0);
+    auto volAtm = ext::make_shared<SimpleQuote>(0.0);
+    auto vol25Call = ext::make_shared<SimpleQuote>(0.0);
 
-    for (Size i=0; i<LENGTH(values); i++) {
+    for (auto& value : values) {
 
         for (Size j=0; j<=1; j++) {
 
-           DoubleBarrier::Type barrierType = static_cast<DoubleBarrier::Type>(j);
+            auto barrierType = static_cast<DoubleBarrier::Type>(j);
 
-            spot->setValue(values[i].s);
-            qRate->setValue(values[i].q);
-            rRate->setValue(values[i].r);
-            vol25Put->setValue(values[i].vol25Put);
-            volAtm->setValue(values[i].volAtm);
-            vol25Call->setValue(values[i].vol25Call);
+            spot->setValue(value.s);
+            qRate->setValue(value.q);
+            rRate->setValue(value.r);
+            vol25Put->setValue(value.vol25Put);
+            volAtm->setValue(value.volAtm);
+            vol25Call->setValue(value.vol25Call);
 
             ext::shared_ptr<StrikedTypePayoff> payoff =
-                ext::make_shared<PlainVanillaPayoff>(values[i].type,
-                                                       values[i].strike);
+                ext::make_shared<PlainVanillaPayoff>(value.type, value.strike);
 
-            Date exDate = today + Integer(values[i].t*365+0.5);
+            Date exDate = today + timeToDays(value.t, 365);
             ext::shared_ptr<Exercise> exercise =
                 ext::make_shared<EuropeanExercise>(exDate);
 
             Handle<DeltaVolQuote> volAtmQuote = Handle<DeltaVolQuote>(
-                        ext::make_shared<DeltaVolQuote>(
-                            Handle<Quote>(volAtm),
-                            DeltaVolQuote::Fwd,
-                            values[i].t,
-                            DeltaVolQuote::AtmDeltaNeutral));
+                ext::make_shared<DeltaVolQuote>(Handle<Quote>(volAtm), DeltaVolQuote::Fwd, value.t,
+                                                DeltaVolQuote::AtmDeltaNeutral));
 
-                                //always delta neutral atm
-            Handle<DeltaVolQuote> vol25PutQuote(Handle<DeltaVolQuote>(
-                            ext::make_shared<DeltaVolQuote>(
-                                -0.25,
-                                Handle<Quote>(vol25Put),
-                                values[i].t,
-                                DeltaVolQuote::Fwd)));
+            // always delta neutral atm
+            Handle<DeltaVolQuote> vol25PutQuote(
+                Handle<DeltaVolQuote>(ext::make_shared<DeltaVolQuote>(
+                    -0.25, Handle<Quote>(vol25Put), value.t, DeltaVolQuote::Fwd)));
 
-            Handle<DeltaVolQuote> vol25CallQuote(Handle<DeltaVolQuote>(
-                            ext::make_shared<DeltaVolQuote>(
-                                0.25,
-                                Handle<Quote>(vol25Call),
-                                values[i].t,
-                                DeltaVolQuote::Fwd)));
+            Handle<DeltaVolQuote> vol25CallQuote(
+                Handle<DeltaVolQuote>(ext::make_shared<DeltaVolQuote>(
+                    0.25, Handle<Quote>(vol25Call), value.t, DeltaVolQuote::Fwd)));
 
-            DoubleBarrierOption doubleBarrierOption(barrierType,
-                                                    values[i].barrier1,
-                                                    values[i].barrier2,
-                                                    values[i].rebate,
-                                                    payoff,
-                                                    exercise);
+            DoubleBarrierOption doubleBarrierOption(barrierType, value.barrier1, value.barrier2,
+                                                    value.rebate, payoff, exercise);
 
             Real bsVanillaPrice =
-                blackFormula(values[i].type, values[i].strike,
-                             spot->value()*qTS->discount(values[i].t)/rTS->discount(values[i].t),
-                             values[i].v * sqrt(values[i].t), rTS->discount(values[i].t));
+                blackFormula(value.type, value.strike,
+                             spot->value() * qTS->discount(value.t) / rTS->discount(value.t),
+                             value.v * sqrt(value.t), rTS->discount(value.t));
             ext::shared_ptr<PricingEngine> vannaVolgaEngine =
-                ext::make_shared<VannaVolgaDoubleBarrierEngine<WulinYongDoubleBarrierEngine> >(
+                ext::make_shared<VannaVolgaDoubleBarrierEngine<SuoWangDoubleBarrierEngine> >(
                                 volAtmQuote,
                                 vol25PutQuote,
                                 vol25CallQuote,
@@ -502,20 +748,17 @@ void DoubleBarrierOptionTest::testVannaVolgaDoubleBarrierValues() {
             // Expected result for KO is given in array, for KI is evaluated as vanilla - KO
             Real expected = 0;
             if (barrierType == DoubleBarrier::KnockOut)
-               expected = values[i].result;
+                expected = value.result;
             else if (barrierType == DoubleBarrier::KnockIn)
-               expected = (bsVanillaPrice - values[i].result);
-           
+                expected = (bsVanillaPrice - value.result);
+
             Real calculated = doubleBarrierOption.NPV();
             Real error = std::fabs(calculated-expected);
-            if (error>values[i].tol) {
-                REPORT_FAILURE_VANNAVOLGA(
-                    "value", barrierType,
-                    values[i].barrier1, values[i].barrier2,
-                    values[i].rebate, payoff, exercise, values[i].s,
-                    values[i].q, values[i].r, today, values[i].vol25Put,
-                    values[i].volAtm, values[i].vol25Call, values[i].v,
-                    expected, calculated, error, values[i].tol);
+            if (error > value.tol) {
+                REPORT_FAILURE_VANNAVOLGA("value", barrierType, value.barrier1, value.barrier2,
+                                          value.rebate, payoff, exercise, value.s, value.q, value.r,
+                                          today, value.vol25Put, value.volAtm, value.vol25Call,
+                                          value.v, expected, calculated, error, value.tol);
             }
 
             vannaVolgaEngine =
@@ -534,33 +777,120 @@ void DoubleBarrierOptionTest::testVannaVolgaDoubleBarrierValues() {
             error = std::fabs(calculated-expected);
             Real maxtol = 5.0e-3; // different engines have somewhat different results
             if (error>maxtol) {
-                REPORT_FAILURE_VANNAVOLGA(
-                    "value", barrierType,
-                    values[i].barrier1, values[i].barrier2,
-                    values[i].rebate, payoff, exercise, values[i].s,
-                    values[i].q, values[i].r, today, values[i].vol25Put,
-                    values[i].volAtm, values[i].vol25Call, values[i].v,
-                    expected, calculated, error, values[i].tol);
+                REPORT_FAILURE_VANNAVOLGA("value", barrierType, value.barrier1, value.barrier2,
+                                          value.rebate, payoff, exercise, value.s, value.q, value.r,
+                                          today, value.vol25Put, value.volAtm, value.vol25Call,
+                                          value.v, expected, calculated, error, value.tol);
             }
         }
-
     }
 }
 
-test_suite* DoubleBarrierOptionTest::suite(SpeedLevel speed) {
-    test_suite* suite = BOOST_TEST_SUITE("DoubleBarrier");
+BOOST_AUTO_TEST_CASE(testMonteCarloDoubleBarrierWithAnalytical) {
+    BOOST_TEST_MESSAGE("Testing MC double-barrier options against analytical values...");
 
-    if (speed <= Fast) {
-        suite->add(QUANTLIB_TEST_CASE(
-            &DoubleBarrierOptionTest::testEuropeanHaugValues));
+    Real tolerance = 0.01; //percentage difference between analytical and monte carlo values to be tolerated
+
+    // set up dates
+    Calendar calendar = TARGET();
+    Date todaysDate(15, May, 1998);
+    Date settlementDate(17, May, 1998);
+    Settings::instance().evaluationDate() = todaysDate;
+
+    // our options
+    Option::Type type(Option::Put);
+    Real underlying = 36;
+    Real strike = 40;
+    Spread dividendYield = 0.00;
+    Rate riskFreeRate = 0.06;
+    Volatility volatility = 0.20;
+    Date maturity(17, May, 1999);
+    DayCounter dayCounter = Actual365Fixed();
+
+    std::vector<Date> exerciseDates;
+    for (Integer i=1; i<=4; i++)
+        exerciseDates.push_back(settlementDate + 3*i*Months);
+
+    ext::shared_ptr<Exercise> europeanExercise(
+        new EuropeanExercise(maturity));
+
+    Handle<Quote> underlyingH(
+        ext::shared_ptr<Quote>(new SimpleQuote(underlying)));
+
+    // bootstrap the yield/dividend/vol curves
+    Handle<YieldTermStructure> flatTermStructure(
+        ext::shared_ptr<YieldTermStructure>(
+            new FlatForward(settlementDate, riskFreeRate, dayCounter)));
+    Handle<YieldTermStructure> flatDividendTS(
+        ext::shared_ptr<YieldTermStructure>(
+            new FlatForward(settlementDate, dividendYield, dayCounter)));
+    Handle<BlackVolTermStructure> flatVolTS(
+        ext::shared_ptr<BlackVolTermStructure>(
+            new BlackConstantVol(settlementDate, calendar, volatility,
+                                 dayCounter)));
+    ext::shared_ptr<StrikedTypePayoff> payoff(
+        new PlainVanillaPayoff(type, strike));
+    ext::shared_ptr<BlackScholesMertonProcess> bsmProcess(
+        new BlackScholesMertonProcess(underlyingH, flatDividendTS,
+                                      flatTermStructure, flatVolTS));
+
+    Real barrierLow = underlying * 0.9;
+    Real barrierHigh = underlying * 1.1;
+
+    DoubleBarrierOption knockIndoubleBarrierOption(DoubleBarrier::KnockIn,
+                                                   barrierLow,
+                                                   barrierHigh,
+                                                   0,
+                                                   payoff,
+                                                   europeanExercise);
+
+    ext::shared_ptr<PricingEngine> analyticdoublebarrierengine(new AnalyticDoubleBarrierEngine(bsmProcess));
+    knockIndoubleBarrierOption.setPricingEngine(analyticdoublebarrierengine);
+    Real analytical = knockIndoubleBarrierOption.NPV();
+
+    ext::shared_ptr<PricingEngine> mcdoublebarrierengine;
+    mcdoublebarrierengine = MakeMCDoubleBarrierEngine<PseudoRandom>(bsmProcess)
+        .withSteps(5000)
+        .withAntitheticVariate()
+        .withAbsoluteTolerance(0.5)
+        .withSeed(1);
+    knockIndoubleBarrierOption.setPricingEngine(mcdoublebarrierengine);
+    Real monteCarlo = knockIndoubleBarrierOption.NPV();
+
+    Real percentageDiff = std::abs(analytical - monteCarlo) / analytical;
+
+    if (percentageDiff > tolerance){
+        REPORT_FAILURE_DOUBLE_BARRIER_MC(analytical, monteCarlo, percentageDiff);
     }
 
-    return suite;
+    DoubleBarrierOption knockOutDoubleBarrierOption(DoubleBarrier::KnockOut,
+                                                    barrierLow,
+                                                    barrierHigh,
+                                                    0,
+                                                    payoff,
+                                                    europeanExercise);
+
+    knockOutDoubleBarrierOption.setPricingEngine(analyticdoublebarrierengine);
+    analytical = knockOutDoubleBarrierOption.NPV();
+
+    tolerance = 0.01;
+
+    mcdoublebarrierengine = MakeMCDoubleBarrierEngine<PseudoRandom>(bsmProcess)
+        .withSteps(5000)
+        .withAntitheticVariate()
+        .withAbsoluteTolerance(tolerance)
+        .withSeed(10);
+    knockOutDoubleBarrierOption.setPricingEngine(mcdoublebarrierengine);
+    monteCarlo = knockOutDoubleBarrierOption.NPV();
+
+    Real diff = std::abs(analytical - monteCarlo);
+
+    if (diff > tolerance){
+        REPORT_FAILURE_DOUBLE_BARRIER_MC(analytical, monteCarlo, diff);
+    }
+
 }
 
-test_suite* DoubleBarrierOptionTest::experimental() {
-    test_suite* suite = BOOST_TEST_SUITE("DoubleBarrier_experimental");
-    suite->add(QUANTLIB_TEST_CASE(
-                      &DoubleBarrierOptionTest::testVannaVolgaDoubleBarrierValues));
-    return suite;
-}
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

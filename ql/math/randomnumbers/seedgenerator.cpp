@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -19,7 +19,7 @@
 
 #include <ql/math/randomnumbers/seedgenerator.hpp>
 #include <ctime>
-#if defined(BOOST_NO_STDC_NAMESPACE)
+#ifdef BOOST_NO_STDC_NAMESPACE
     namespace std { using ::time; }
 #endif
 
@@ -33,7 +33,7 @@ namespace QuantLib {
     void SeedGenerator::initialize() {
 
         // firstSeed is chosen based on clock() and used for the first rng
-        unsigned long firstSeed = (unsigned long)(std::time(0));
+        auto firstSeed = (unsigned long)(std::time(nullptr));
         MersenneTwisterUniformRng first(firstSeed);
 
         // secondSeed is as random as it could be

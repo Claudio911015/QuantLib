@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -18,31 +18,23 @@
  */
 
 
-#include <ql/termstructures/volatility/inflation/yoyinflationoptionletvolatilitystructure.hpp>
-#include <ql/pricingengines/inflation/inflationcapfloorengines.hpp>
 #include <ql/pricingengines/blackformula.hpp>
+#include <ql/pricingengines/inflation/inflationcapfloorengines.hpp>
+#include <ql/termstructures/volatility/inflation/yoyinflationoptionletvolatilitystructure.hpp>
+#include <utility>
 
 namespace QuantLib {
 
 
     YoYInflationCapFloorEngine::YoYInflationCapFloorEngine(
-                    const ext::shared_ptr<YoYInflationIndex>& index,
-                    const Handle<YoYOptionletVolatilitySurface>& volatility,
-                    const Handle<YieldTermStructure>& nominalTermStructure)
-    : index_(index), volatility_(volatility),
-      nominalTermStructure_(nominalTermStructure) {
+        ext::shared_ptr<YoYInflationIndex> index,
+        Handle<YoYOptionletVolatilitySurface> volatility,
+        Handle<YieldTermStructure> nominalTermStructure)
+    : index_(std::move(index)), volatility_(std::move(volatility)),
+      nominalTermStructure_(std::move(nominalTermStructure)) {
         registerWith(index_);
         registerWith(volatility_);
         registerWith(nominalTermStructure_);
-    }
-
-
-    YoYInflationCapFloorEngine::YoYInflationCapFloorEngine(
-                    const ext::shared_ptr<YoYInflationIndex>& index,
-                    const Handle<YoYOptionletVolatilitySurface>& volatility)
-    : index_(index), volatility_(volatility) {
-        registerWith(index_);
-        registerWith(volatility_);
     }
 
 
@@ -67,20 +59,16 @@ namespace QuantLib {
         std::vector<Real> forwards(optionlets, 0.0);
         YoYInflationCapFloor::Type type = arguments_.type;
 
-        Handle<YoYInflationTermStructure> yoyTS
-        = index()->yoyInflationTermStructure();
-        Handle<YieldTermStructure> nominalTS =
-            !nominalTermStructure_.empty() ?
-            nominalTermStructure_ :
-            yoyTS->nominalTermStructure();
-        Date settlement = nominalTS->referenceDate();
+        auto yoyTS = index()->yoyInflationTermStructure();
+
+        Date settlement = nominalTermStructure_->referenceDate();
 
         for (Size i=0; i<optionlets; ++i) {
             Date paymentDate = arguments_.payDates[i];
             if (paymentDate > settlement) { // discard expired caplets
                 DiscountFactor d = arguments_.nominals[i] *
                     arguments_.gearings[i] *
-                    nominalTS->discount(paymentDate) *
+                    nominalTermStructure_->discount(paymentDate) *
                 arguments_.accrualTimes[i];
 
                 // We explicitly have the index and assume that
@@ -90,14 +78,17 @@ namespace QuantLib {
                 // This also means that we do not need the coupon to have
                 // a pricing engine to return the swaplet rate and then
                 // the adjusted fixing in the instrument.
-                forwards[i] = yoyTS->yoyRate(arguments_.fixingDates[i],Period(0,Days));
+                // If the fixing is already known, the optionlet is worth
+                // its intrinsic value on the actual fixing.
+                Date fixingDate = arguments_.fixingDates[i];
+                bool isFixed = !index()->needsForecast(fixingDate);
+                forwards[i] = isFixed ? index()->fixing(fixingDate) : yoyTS->yoyRate(fixingDate);
                 Rate forward = forwards[i];
 
-                Date fixingDate = arguments_.fixingDates[i];
                 Time sqrtTime = 0.0;
-                if (fixingDate > volatility_->baseDate()){
+                if (!isFixed && fixingDate > volatility_->baseDate()){
                     sqrtTime = std::sqrt(
-                        volatility_->timeFromBase(fixingDate));
+                        volatility_->timeFromBase(fixingDate, Period(0, Days)));
                 }
 
                 if (type == YoYInflationCapFloor::Cap || type == YoYInflationCapFloor::Collar) {
@@ -150,12 +141,6 @@ namespace QuantLib {
                     const Handle<YieldTermStructure>& nominalTermStructure)
     : YoYInflationCapFloorEngine(index, volatility, nominalTermStructure) {}
 
-    YoYInflationBlackCapFloorEngine::YoYInflationBlackCapFloorEngine(
-                    const ext::shared_ptr<YoYInflationIndex>& index,
-                    const Handle<YoYOptionletVolatilitySurface>& volatility)
-    : YoYInflationCapFloorEngine(index, volatility,
-                                 Handle<YieldTermStructure>()) {}
-
 
     Real YoYInflationBlackCapFloorEngine::optionletImpl(Option::Type type, Rate strike,
                                                         Rate forward, Real stdDev,
@@ -173,13 +158,6 @@ namespace QuantLib {
                     const Handle<YoYOptionletVolatilitySurface>& volatility,
                     const Handle<YieldTermStructure>& nominalTermStructure)
     : YoYInflationCapFloorEngine(index, volatility, nominalTermStructure) {}
-
-    YoYInflationUnitDisplacedBlackCapFloorEngine
-    ::YoYInflationUnitDisplacedBlackCapFloorEngine(
-                    const ext::shared_ptr<YoYInflationIndex>& index,
-                    const Handle<YoYOptionletVolatilitySurface>& volatility)
-    : YoYInflationCapFloorEngine(index, volatility,
-                                 Handle<YieldTermStructure>()) {}
 
 
     Real YoYInflationUnitDisplacedBlackCapFloorEngine::optionletImpl(
@@ -199,12 +177,6 @@ namespace QuantLib {
                     const Handle<YieldTermStructure>& nominalTermStructure)
     : YoYInflationCapFloorEngine(index, volatility, nominalTermStructure) {}
 
-    YoYInflationBachelierCapFloorEngine::YoYInflationBachelierCapFloorEngine(
-                    const ext::shared_ptr<YoYInflationIndex>& index,
-                    const Handle<YoYOptionletVolatilitySurface>& volatility)
-    : YoYInflationCapFloorEngine(index, volatility,
-                                 Handle<YieldTermStructure>()) {}
-
 
     Real YoYInflationBachelierCapFloorEngine::optionletImpl(Option::Type type, Rate strike,
                                                         Rate forward, Real stdDev,
@@ -213,14 +185,6 @@ namespace QuantLib {
         return bachelierBlackFormula(type, strike,
                                      forward, stdDev, d);
     }
-
-
-
-
-
-
-
-
 
 }
 

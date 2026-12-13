@@ -10,42 +10,51 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include "nthorderderivativeop.hpp"
-
 #include <ql/math/comparison.hpp>
-#include <ql/pricingengines/blackformula.hpp>
-#include <ql/math/initializers.hpp>
-#include <ql/math/richardsonextrapolation.hpp>
-#include <ql/math/matrixutilities/bicgstab.hpp>
 #include <ql/math/integrals/gausslobattointegral.hpp>
+#include <ql/math/interpolations/bicubicsplineinterpolation.hpp>
+#include <ql/math/matrixutilities/bicgstab.hpp>
 #include <ql/math/optimization/levenbergmarquardt.hpp>
-#include <ql/math/interpolations/cubicinterpolation.hpp>
-#include <ql/methods/finitedifferences/meshers/uniform1dmesher.hpp>
+#include <ql/math/richardsonextrapolation.hpp>
 #include <ql/methods/finitedifferences/meshers/concentrating1dmesher.hpp>
-#include <ql/methods/finitedifferences/meshers/predefined1dmesher.hpp>
+#include <ql/methods/finitedifferences/meshers/fdmhestonvariancemesher.hpp>
 #include <ql/methods/finitedifferences/meshers/fdmmeshercomposite.hpp>
-#include <ql/methods/finitedifferences/operators/fdmlinearoplayout.hpp>
+#include <ql/methods/finitedifferences/meshers/predefined1dmesher.hpp>
+#include <ql/methods/finitedifferences/meshers/uniform1dmesher.hpp>
 #include <ql/methods/finitedifferences/operators/fdmlinearopcomposite.hpp>
+#include <ql/methods/finitedifferences/operators/fdmlinearoplayout.hpp>
+#include <ql/methods/finitedifferences/operators/firstderivativeop.hpp>
 #include <ql/methods/finitedifferences/operators/nthorderderivativeop.hpp>
 #include <ql/methods/finitedifferences/operators/secondderivativeop.hpp>
+#include <ql/methods/finitedifferences/operators/secondordermixedderivativeop.hpp>
+#include <ql/methods/finitedifferences/solvers/fdm2dimsolver.hpp>
 #include <ql/methods/finitedifferences/solvers/fdmbackwardsolver.hpp>
-#include <ql/functional.hpp>
+#include <ql/methods/finitedifferences/utilities/fdminnervaluecalculator.hpp>
+#include <ql/pricingengines/vanilla/analytichestonengine.hpp>
+#include <ql/quotes/simplequote.hpp>
+#include <boost/numeric/ublas/banded.hpp>
+#include <boost/numeric/ublas/matrix_proxy.hpp>
+#include <boost/numeric/ublas/operation_sparse.hpp>
 #include <numeric>
+#include <utility>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
-#ifndef QL_NO_UBLAS_SUPPORT
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
-void NthOrderDerivativeOpTest::testSparseMatrixApply() {
+BOOST_AUTO_TEST_SUITE(NthOrderDerivativeOpTests)
+
+BOOST_AUTO_TEST_CASE(testSparseMatrixApply) {
     BOOST_TEST_MESSAGE("Testing sparse matrix apply...");
 
     SparseMatrix sm(5,7);
@@ -65,7 +74,7 @@ void NthOrderDerivativeOpTest::testSparseMatrixApply() {
     BOOST_CHECK(close_enough(y[4], 0.0));
 }
 
-void NthOrderDerivativeOpTest::testFirstOrder2PointsApply() {
+BOOST_AUTO_TEST_CASE(testFirstOrder2PointsApply) {
     BOOST_TEST_MESSAGE("Testing two points first order "
             "derivative operator apply on an uniform grid...");
 
@@ -82,7 +91,7 @@ void NthOrderDerivativeOpTest::testFirstOrder2PointsApply() {
         BOOST_CHECK(close_enough(y[i], 1/dx));
 }
 
-void NthOrderDerivativeOpTest::testFirstOrder3PointsOnUniformGrid() {
+BOOST_AUTO_TEST_CASE(testFirstOrder3PointsOnUniformGrid) {
     BOOST_TEST_MESSAGE("Testing three points first order "
             "derivative operator on an uniform grid...");
 
@@ -118,7 +127,7 @@ void NthOrderDerivativeOpTest::testFirstOrder3PointsOnUniformGrid() {
     BOOST_CHECK(close_enough(m(5,5), 3.0/2.0*ddx));
 }
 
-void NthOrderDerivativeOpTest::testFirstOrder5PointsOnUniformGrid() {
+BOOST_AUTO_TEST_CASE(testFirstOrder5PointsOnUniformGrid) {
     BOOST_TEST_MESSAGE("Testing five points first order "
             "derivative operator on an uniform grid...");
 
@@ -165,7 +174,7 @@ void NthOrderDerivativeOpTest::testFirstOrder5PointsOnUniformGrid() {
     BOOST_CHECK(close_enough(m(5,5), 25.0/12.0*ddx));
 }
 
-void NthOrderDerivativeOpTest::testFirstOrder2PointsOnUniformGrid() {
+BOOST_AUTO_TEST_CASE(testFirstOrder2PointsOnUniformGrid) {
     BOOST_TEST_MESSAGE("Testing two points first order "
             "derivative operator on an uniform grid...");
 
@@ -197,7 +206,7 @@ void NthOrderDerivativeOpTest::testFirstOrder2PointsOnUniformGrid() {
     BOOST_CHECK(close_enough(m(3,3), ddx));
 }
 
-void NthOrderDerivativeOpTest::testFirstOrder4PointsOnUniformGrid() {
+BOOST_AUTO_TEST_CASE(testFirstOrder4PointsOnUniformGrid) {
     BOOST_TEST_MESSAGE("Testing four points first order "
             "derivative operator on an uniform grid...");
 
@@ -229,7 +238,7 @@ void NthOrderDerivativeOpTest::testFirstOrder4PointsOnUniformGrid() {
     BOOST_CHECK(close_enough(m(3,3), 11.0/6.0*ddx));
 }
 
-void NthOrderDerivativeOpTest::testFirstOrder2PointsOn2DimUniformGrid() {
+BOOST_AUTO_TEST_CASE(testFirstOrder2PointsOn2DimUniformGrid) {
     BOOST_TEST_MESSAGE("Testing two points first order "
             "derivative operator on a 2 dimensional uniform grid...");
 
@@ -243,10 +252,7 @@ void NthOrderDerivativeOpTest::testFirstOrder2PointsOn2DimUniformGrid() {
 
     const SparseMatrix m = NthOrderDerivativeOp(1, 1, 2, mesher).toMatrix();
 
-    const ext::shared_ptr<FdmLinearOpLayout> layout = mesher->layout();
-    const FdmLinearOpIterator endIter = layout->end();
-
-    for (FdmLinearOpIterator iter = layout->begin(); iter!=endIter; ++iter) {
+    for (const auto& iter : *mesher->layout()) {
         const Size i = iter.index();
         const Size ix = iter.coordinates()[1];
 
@@ -272,7 +278,7 @@ void NthOrderDerivativeOpTest::testFirstOrder2PointsOn2DimUniformGrid() {
     }
 }
 
-void NthOrderDerivativeOpTest::testSecondOrder3PointsNonUniformGrid() {
+BOOST_AUTO_TEST_CASE(testSecondOrder3PointsNonUniformGrid) {
     BOOST_TEST_MESSAGE("Testing three points second order "
             "derivative operator on a non-uniform grid...");
 
@@ -308,7 +314,7 @@ void NthOrderDerivativeOpTest::testSecondOrder3PointsNonUniformGrid() {
     BOOST_CHECK(close_enough(m(3,3), 1.0/3.0));
 }
 
-void NthOrderDerivativeOpTest::testSecondOrder4PointsNonUniformGrid() {
+BOOST_AUTO_TEST_CASE(testSecondOrder4PointsNonUniformGrid) {
     BOOST_TEST_MESSAGE("Testing four points second order "
             "derivative operator on a non-uniform grid...");
 
@@ -355,7 +361,7 @@ void NthOrderDerivativeOpTest::testSecondOrder4PointsNonUniformGrid() {
     BOOST_CHECK(close_enough(m(4,4), 17.0/84.0));
 }
 
-void NthOrderDerivativeOpTest::testThirdOrder4PointsUniformGrid() {
+BOOST_AUTO_TEST_CASE(testThirdOrder4PointsUniformGrid) {
     BOOST_TEST_MESSAGE("Testing four points third order "
             "derivative operator on a uniform grid...");
 
@@ -373,287 +379,332 @@ void NthOrderDerivativeOpTest::testThirdOrder4PointsUniformGrid() {
 }
 
 
-namespace {
-    struct GridSetup {
-        Real alpha;
-        Real density;
-        bool cellAvg;
-        bool midPoint;
-        Size nPoints;
-        Size tGrid;
-        Size yGrid;
-        FdmSchemeDesc scheme;
-    };
+struct GridSetup {
+    Real alpha;
+    Real density;
+    bool cellAvg;
+    bool midPoint;
+    Size nPoints;
+    Size tGrid;
+    Size yGrid;
+    Size vGrid;
+    FdmSchemeDesc scheme;
+};
 
-    class FdmHeatEquationOp : public FdmLinearOpComposite {
-      public:
-        FdmHeatEquationOp(
-            Size nPoints,
-            Volatility vol,
-            const ext::shared_ptr<FdmMesher>& mesher,
-            Size direction = 0)
-        : vol2_(0.5*vol*vol),
-          direction_(direction),
-          map_(ext::make_shared<NthOrderDerivativeOp>(
-              direction, 2, nPoints, mesher)),
-          preconditioner_(SecondDerivativeOp(direction, mesher)
-              .mult(Array(mesher->layout()->size(), vol2_))) { }
+class FdmHestonNthOrderOp : public FdmLinearOpComposite {
+  public:
+    FdmHestonNthOrderOp(Size nPoints,
+                        const ext::shared_ptr<HestonProcess>& hestonProcess,
+                        const ext::shared_ptr<FdmMesher>& mesher,
+                        Size direction = 0)
+    : vol2_(0.5 * hestonProcess->theta()),
+      preconditioner_(SecondDerivativeOp(direction, mesher).mult(Array(mesher->layout()->size(), vol2_))) {
 
-        Size size() const { return 1; }
-        void setTime(Time t1, Time t2) { }
+        const Array vv(mesher->locations(1));
+        Array varianceValues(0.5*vv);
 
-        Disposable<Array> apply(const Array& r) const {
-            return vol2_*map_->apply(r);
-        }
-
-        Disposable<Array> apply_mixed(const Array& r) const {
-            Array retVal(r.size(), 0.0);
-            return retVal;
-        }
-
-        Disposable<Array> apply_direction(
-            Size direction, const Array& r) const {
-            if (direction == direction_)
-                return apply(r);
-            else
-                return apply_mixed(r);
-        }
-
-        Disposable<Array> solve_splitting(
-            Size direction, const Array& r, Real dt) const {
-
-            using namespace ext::placeholders;
-            if (direction == direction_) {
-                BiCGStabResult result =
-                    QuantLib::BiCGstab(
-                        ext::function<Disposable<Array>(const Array&)>(
-                            ext::bind(
-                                &FdmHeatEquationOp::solve_apply,
-                                this, _1, -dt)),
-                        std::max(Size(10), r.size()), 1e-14,
-                        ext::function<Disposable<Array>(const Array&)>(
-                            ext::bind(&FdmLinearOpComposite::preconditioner,
-                                        this, _1, dt))
-                    ).solve(r, r);
-
-                return result.x;
-            }
-            else {
-                Array retVal(r);
-                return retVal;
+        ext::shared_ptr<FdmLinearOpLayout> layout = mesher->layout();
+        for (const auto& iter : *layout) {
+            if (   iter.coordinates()[0] == 0
+                || iter.coordinates()[0] == layout->dim()[0]-1) {
+                varianceValues[iter.index()] = 0.0;
             }
         }
+        const Size n = mesher->layout()->size();
 
-        Disposable<Array> preconditioner(const Array& r, Real dt) const  {
-            return preconditioner_.solve_splitting(r, dt, 1.0);
+        using namespace boost::numeric::ublas;
+        banded_matrix<Real> v(n, n), u(n, n), rV(n, n);
+        for (Size i=0; i < n; ++i) {
+            v(i, i) = varianceValues[i];
+            u(i, i) = vv[i];
+            rV(i, i) = varianceValues[i] - 0.5*hestonProcess->theta();
         }
 
-      private:
-        Disposable<Array> solve_apply(const Array& r, Real dt) const {
-            return r - dt*apply(r);
-        }
+        const SparseMatrix dx = NthOrderDerivativeOp(0, 1, nPoints, mesher).toMatrix();
+        const SparseMatrix dxx = NthOrderDerivativeOp(0, 2, nPoints, mesher).toMatrix();
+        const SparseMatrix dv = NthOrderDerivativeOp(1, 1, nPoints, mesher).toMatrix();
+        const SparseMatrix dvv = NthOrderDerivativeOp(1, 2, nPoints, mesher).toMatrix();
+
+        const Real kappa = hestonProcess->kappa();
+        const Real theta = hestonProcess->theta();
+        const Real sigma = hestonProcess->sigma();
+        const Real rho = hestonProcess->rho();
+
+        map_ = sparse_prod<SparseMatrix>(-rV, dx)
+            + sparse_prod<SparseMatrix>(v, dxx)
+            + (0.5*rho*sigma)*sparse_prod<SparseMatrix>(u, sparse_prod<SparseMatrix>(dx, dv)
+                                                        + sparse_prod<SparseMatrix>(dv, dx))
+            + (0.5*sigma*sigma)*sparse_prod<SparseMatrix>(u, dvv)
+            + kappa*sparse_prod<SparseMatrix>(theta*identity_matrix<Real>(n) - u, dv);
+    }
+
+    SparseMatrix toMatrix() const override {
+        return map_;
+    }
+
+    Size size() const override { return 2; }
+    void setTime(Time t1, Time t2) override { }
+
+    Array apply(const Array& r) const override {
+        return prod(map_, r);
+    }
+
+    Array apply_mixed(const Array& r) const override {
+        QL_FAIL("operator splitting is not supported");
+    }
+
+    Array apply_direction(Size direction, const Array& r) const override {
+        QL_FAIL("operator splitting is not supported");
+    }
+
+    Array solve_splitting(Size direction, const Array& r, Real dt) const override {
+        QL_FAIL("operator splitting is not supported");
+    }
+
+    Array preconditioner(const Array& r, Real dt) const override {
+        return preconditioner_.solve_splitting(r, dt, 1.0);
+    }
+
+  private:
+    Array solve_apply(const Array& r, Real dt) const {
+        return r - dt*apply(r);
+    }
+
+    const Volatility vol2_;
+    SparseMatrix map_;
+    TripleBandLinearOp preconditioner_;
+};
 
 
-        const Volatility vol2_;
-        const Size direction_;
-        const ext::shared_ptr<FdmLinearOp> map_;
-        const TripleBandLinearOp preconditioner_;
-    };
+class AvgPayoffFct {
+  public:
+    AvgPayoffFct(ext::shared_ptr<PlainVanillaPayoff> payoff,
+                 Volatility vol, Time T, Real growthFactor)
+    : payoff_(std::move(payoff)),
+      vol2_(0.5*vol*vol*T),
+      growthFactor_(growthFactor) { }
 
+    Real operator()(Real x) const {
+        return (*payoff_)(std::exp(x - vol2_)*growthFactor_);
+    }
 
-    class AvgPayoffFct {
-      public:
-        AvgPayoffFct(const ext::shared_ptr<PlainVanillaPayoff>& payoff,
-                     Volatility vol, Time T, Real growthFactor)
-        : payoff_(payoff),
-          vol2_(0.5*vol*vol*T),
-          growthFactor_(growthFactor) { }
+  private:
+    const ext::shared_ptr<PlainVanillaPayoff> payoff_;
+    const Volatility vol2_;
+    const Real growthFactor_;
+};
 
-        Real operator()(Real x) const {
-            return (*payoff_)(std::exp(x - vol2_)*growthFactor_);
-        }
+Array priceReport(const GridSetup& setup, const Array& strikes) {
 
-       private:
-        const ext::shared_ptr<PlainVanillaPayoff> payoff_;
-        const Volatility vol2_;
-        const Real growthFactor_;
-    };
+    const Date today(2, May, 2018);
+    const DayCounter dc = Actual365Fixed();
+    const Date maturity = today + Period(1, Years);
+    const Time T = dc.yearFraction(today, maturity);
 
+    const auto rTS
+        = flatRate(today, 0.05, dc);
+    const auto qTS
+        = flatRate(today, 0.0, dc);
 
-    Disposable<Array> priceReport(
-        const GridSetup& setup, const Array& strikes) {
+    const Real S = 100.0;
+    const Volatility vol = 0.2;
+    const Real v0 = vol*vol;
+    const Real kappa = 1.0;
+    const Real theta = vol*vol;
+    const Real sig = 0.2;
+    const Real rho = -0.75;
 
-        const Date today(2, May, 2018);
-        const DayCounter dc = Actual365Fixed();
-        const Date maturity = today + Period(1, Years);
-        const Time T = dc.yearFraction(today, maturity);
+    const auto hestonProcess
+        = ext::make_shared<HestonProcess>(
+                  Handle<YieldTermStructure>(rTS),
+                  Handle<YieldTermStructure>(qTS),
+                  Handle<Quote>(ext::make_shared<SimpleQuote>(S)),
+                  v0, kappa, theta, sig, rho);
 
-        const ext::shared_ptr<YieldTermStructure> rTS
-            = flatRate(today, 0.05, dc);
-        const ext::shared_ptr<YieldTermStructure> qTS
-            = flatRate(today, 0.025, dc);
+    const Real stdDev = vol * std::sqrt(T);
+    const DiscountFactor df
+        = qTS->discount(maturity)/rTS->discount(maturity);
 
-        const Real S = 100.0;
+    const Real y = std::log(S);
 
-        const Volatility vol = 0.2;
-        const Real stdDev = vol * std::sqrt(T);
-        const DiscountFactor df
-            = qTS->discount(maturity)/rTS->discount(maturity);
+    const Real ymin = y - setup.alpha*stdDev;
+    const Real ymax = y + setup.alpha*stdDev;
 
-        const Real y = std::log(S);
+    const Size yGrid = setup.yGrid;
+    const Size vGrid = setup.vGrid;
 
-        const Real ymin = y - setup.alpha*stdDev;
-        const Real ymax = y + setup.alpha*stdDev;
+    Array diffs(strikes.size()), fdmPrices(strikes.size());
+    for (Size k=0; k < strikes.size(); ++k) {
+        const Real strike = strikes[k];
+        const Real specialPoint = std::log(strike/df) + 0.5*vol*vol*T;
 
-        const Size yGrid = setup.yGrid;
-
-        Array diffs(strikes.size()), fdmPrices(strikes.size());
-        for (Size k=0; k < strikes.size(); ++k) {
-            const Real strike = strikes[k];
-            const Real specialPoint = std::log(strike/df) + 0.5*vol*vol*T;
-
-            const ext::shared_ptr<Fdm1dMesher> mesher1d =
+        const ext::shared_ptr<Fdm1dMesher> mesher1d =
                 ext::make_shared<Concentrating1dMesher>(
                     ymin, ymax, yGrid,
                     std::pair<Real, Real>(specialPoint, setup.density));
 
-            std::vector<Real> loc = mesher1d->locations();
-            for (Size i = 0; setup.midPoint && i < loc.size()-1; ++i)
-                if (loc[i] < specialPoint && loc[i+1]>= specialPoint) {
-                    const Real d = loc[i+1] - loc[i];
+        std::vector<Real> loc = mesher1d->locations();
+        for (Size i = 0; setup.midPoint && i < loc.size()-1; ++i)
+            if (loc[i] < specialPoint && loc[i+1]>= specialPoint) {
+                const Real d = loc[i+1] - loc[i];
 
-                    const Real offset = (specialPoint - 0.5*d) - loc[i];
+                const Real offset = (specialPoint - 0.5*d) - loc[i];
 
-                    for (Size l = 0; l < loc.size(); ++l)
-                        loc[l] += offset;
+                for (Real& l : loc)
+                    l += offset;
 
-                    break;
-                }
+                break;
+            }
 
-            const ext::shared_ptr<FdmMesher> mesher =
-                ext::make_shared<FdmMesherComposite>(
-                    ext::make_shared<Predefined1dMesher>(loc));
+        const auto mesher =
+            ext::make_shared<FdmMesherComposite>(
+                    ext::make_shared<Predefined1dMesher>(loc),
+                    ext::make_shared<FdmHestonVarianceMesher>(
+                        vGrid, hestonProcess, 1.0));
 
-            const ext::shared_ptr<FdmLinearOpLayout> layout =
-                mesher->layout();
+        const Array g = mesher->locations(0);
+        const Array sT = Exp(g - 0.5*vol*vol*T)*df;
 
-            const Array g = mesher->locations(0);
-            const Array sT = Exp(g - 0.5*vol*vol*T)*df;
+        Array rhs(mesher->layout()->size());
 
-            Array rhs(setup.yGrid);
+        const auto payoff =
+            ext::make_shared<PlainVanillaPayoff>(Option::Put, strike);
 
-            const ext::shared_ptr<PlainVanillaPayoff> payoff =
-                ext::make_shared<PlainVanillaPayoff>(Option::Call, strike);
+        for (const auto& iter : *mesher->layout()) {
+            const Size idx = iter.index();
+            const Size idxm1 = mesher->layout()->neighbourhood(iter,  0,-1);
+            const Size idxp1 = mesher->layout()->neighbourhood(iter,  0, 1);
 
-            rhs[0] = (*payoff)(sT[0]);
-            rhs[yGrid-1] = (*payoff)(sT[yGrid-1]);
+            const Size nx = iter.coordinates()[0];
 
-            for (Size j=1; j < yGrid-1; ++j)
-                if (setup.cellAvg && (
-                         (sT[j] < strike && sT[j+1] >= strike)
-                      || (sT[j-1] < strike && sT[j] >= strike))) {
+            if (nx != 0 && nx != yGrid-1
+                && setup.cellAvg &&
+                ((sT[idx] < strike && sT[idxp1] >= strike)
+                 || (sT[idxm1] < strike && sT[idx] >= strike))) {
 
-                    const Real gMin = 0.5*(g[j-1]+g[j]);
-                    const Real gMax = 0.5*(g[j+1]+g[j]);
+                const Real gMin = 0.5*(g[idxm1] + g[idx]);
+                const Real gMax = 0.5*(g[idxp1] + g[idx]);
 
-                    const AvgPayoffFct f(payoff, vol, T, df);
+                const AvgPayoffFct f(payoff, vol, T, df);
 
-                    rhs[j] = GaussLobattoIntegral(1000, 1e-12)(
-                        f, gMin, gMax)/(gMax - gMin);
-                }
-                else
-                    rhs[j] = (*payoff)(sT[j]);
-
-            const ext::shared_ptr<FdmHeatEquationOp> heatEqn =
-                ext::make_shared<FdmHeatEquationOp>(
-                    setup.nPoints, vol, mesher);
-
-            FdmBackwardSolver solver(
-              heatEqn,
-              FdmBoundaryConditionSet(),
-              ext::shared_ptr<FdmStepConditionComposite>(),
-              setup.scheme);
-
-            solver.rollback(rhs, T, 0.0, setup.tGrid, 0);
-
-            rhs *= rTS->discount(maturity);
-
-            const Real fdmPrice = MonotonicCubicNaturalSpline(
-                g.begin(), g.end(), rhs.begin())(y);
-
-            const Real npv =
-               blackFormula(payoff, S*df, stdDev, rTS->discount(maturity));
-
-            diffs[k] = npv-fdmPrice;
+                rhs[idx] = GaussLobattoIntegral(1000, 1e-12)(f, gMin, gMax)/(gMax - gMin);
+            }
+            else {
+                rhs[idx] = (*payoff)(sT[idx]);
+}
         }
 
-        return diffs;
+        const auto heatEqn =
+            ext::make_shared<FdmHestonNthOrderOp>(
+                    setup.nPoints, hestonProcess, mesher);
+
+        FdmBackwardSolver solver(
+                                 heatEqn,
+                                 FdmBoundaryConditionSet(),
+                                 ext::shared_ptr<FdmStepConditionComposite>(),
+                                 setup.scheme);
+
+        solver.rollback(rhs, T, 0.0, setup.tGrid, 1);
+
+        rhs *= rTS->discount(maturity);
+
+        const std::vector<Real>& x =
+            mesher->getFdm1dMeshers()[0]->locations();
+        const std::vector<Real>& v =
+            mesher->getFdm1dMeshers()[1]->locations();
+
+        Matrix resultValues_(mesher->layout()->dim()[1], mesher->layout()->dim()[0]);
+        std::copy(rhs.begin(), rhs.end(), resultValues_.begin());
+
+        const auto interpolation =
+            ext::make_shared<BicubicSpline>(
+                    x.begin(), x.end(), v.begin(), v.end(), resultValues_);
+
+        const Real fdmPrice = (*interpolation)(y, hestonProcess->v0());
+
+        VanillaOption option(
+                             ext::make_shared<PlainVanillaPayoff>(Option::Put, strike),
+                             ext::make_shared<EuropeanExercise>(maturity)
+                             );
+        option.setPricingEngine(
+                ext::make_shared<AnalyticHestonEngine>(
+                    ext::make_shared<HestonModel>(hestonProcess), 192)
+                                );
+        const Real npv = option.NPV();
+
+        diffs[k] = npv - fdmPrice;
     }
 
-    class FdmMispricingCostFunction : public CostFunction {
-      public:
-        FdmMispricingCostFunction(
-            const GridSetup& setup, const Array& strikes)
-        : setup_(setup), strikes_(strikes) { }
-
-        Disposable<Array> values(const Array& x) const {
-            const GridSetup g = {
-                x[0], x[1],
-                setup_.cellAvg, setup_.midPoint,
-                setup_.nPoints, setup_.tGrid, setup_.yGrid, setup_.scheme
-            };
-
-            try {
-                return priceReport(g, strikes_);
-            }
-            catch (std::exception const&) {
-                Array q(2, 1000);
-                return q;
-            }
-        }
-
-      private:
-        const GridSetup setup_;
-        const Array strikes_;
-    };
+    return diffs;
 }
 
-void NthOrderDerivativeOpTest::testHigerOrderBSOptionPricing() {
-    BOOST_TEST_MESSAGE("Testing Black-Scholes option pricing convergence with "
+class FdmMispricingCostFunction : public CostFunction {
+  public:
+    FdmMispricingCostFunction(const GridSetup& setup, Array strikes)
+    : setup_(setup), strikes_(std::move(strikes)) { }
+
+    Array values(const Array& x) const override {
+        const GridSetup g = {
+            x[0], x[1],
+            setup_.cellAvg, setup_.midPoint,
+            setup_.nPoints,
+            setup_.tGrid, setup_.yGrid, setup_.vGrid,
+            setup_.scheme
+        };
+
+        try {
+            return priceReport(g, strikes_);
+        }
+        catch (std::exception const&) {
+            Array q(2, 1000);
+            return q;
+        }
+    }
+
+  private:
+    const GridSetup setup_;
+    const Array strikes_;
+};
+
+
+BOOST_AUTO_TEST_CASE(testHigherOrderHestonOptionPricing) {
+    BOOST_TEST_MESSAGE("Testing Heston model option pricing convergence with "
             "higher order finite difference operators...");
 
-    SavedSettings backup;
-
-    Array strikes(8);
-    strikes << 50, 75, 90, 100, 110, 125, 150, 200;
+    const Array strikes = {50, 75, 90, 100, 110, 125, 150, 200};
 
     const GridSetup initSetup = {
-        5.2, 0.1, true, false, 5, 31, 51, FdmSchemeDesc::Douglas()
+        3.87773, 0.043847, true, false,
+        5, 21, 20, 11, FdmSchemeDesc::CrankNicolson()
     };
 
-    Array initialValues(2);
-    initialValues << initSetup.alpha, initSetup.density;
+    const Array initialValues = {initSetup.alpha, initSetup.density};
 
     FdmMispricingCostFunction costFct(initSetup, strikes);
     NoConstraint noConstraint;
 
-    Problem p(costFct, noConstraint, initialValues);
+    Problem prob(costFct, noConstraint, initialValues);
 
     LevenbergMarquardt().minimize(
-        p, EndCriteria(400, 40, 1.0e-6, 1.0e-6, 1.0e-6));
+        prob, EndCriteria(400, 40, 1.0e-4, 1.0e-4, 1.0e-4));
 
     const GridSetup optimalSetup = {
-        p.currentValue()[0], p.currentValue()[1],
+        prob.currentValue()[0], prob.currentValue()[1],
         initSetup.cellAvg, initSetup.midPoint,
         initSetup.nPoints,
-        initSetup.tGrid, initSetup.yGrid/2,
+        initSetup.tGrid,
+        initSetup.yGrid/2,
+        initSetup.vGrid,
         initSetup.scheme
     };
 
     const Array q = priceReport(optimalSetup, strikes);
-    const Real ac = std::sqrt(DotProduct(q,q)/q.size());
+    const Real ac = std::sqrt(DotProduct(q, q)/q.size());
 
-    const Real convergence = std::log(ac/p.functionValue())*M_LOG2E;
+    const Array p = priceReport(initSetup, strikes);
+    const Real ap = std::sqrt(DotProduct(p, p)/p.size());
+
+    const Real convergence = std::log(ac/ap)*M_LOG2E;
 
     if (convergence < 3.6) {
         BOOST_ERROR("convergence order is too low"
@@ -664,32 +715,30 @@ void NthOrderDerivativeOpTest::testHigerOrderBSOptionPricing() {
 }
 
 
-namespace {
-    Real priceQuality(Real h) {
+Real priceQuality(Real h) {
 
-        Array strikes(1);
-        strikes << 100;
+    const Array strikes = {100};
 
-        const Size yGrid = Size(1/h);
-        const GridSetup setup = {
-             5.20966, 0.00130581,
-             true, false, 5, 801, yGrid, FdmSchemeDesc::Douglas()
-        };
+    const Size yGrid = Size(1/h);
+    const GridSetup setup = {
+        5.50966, 0.0130581,
+        true, false,
+        5, 401, yGrid, 21,
+        FdmSchemeDesc::CrankNicolson()
+    };
 
-        return  std::fabs(priceReport(setup, strikes)[0]);
-    }
+    return  std::fabs(priceReport(setup, strikes)[0]);
 }
 
-void NthOrderDerivativeOpTest::testHigerOrderAndRichardsonExtrapolationg() {
+
+BOOST_AUTO_TEST_CASE(testHigherOrderAndRichardsonExtrapolation) {
     BOOST_TEST_MESSAGE(
-            "Testing Black-Scholes option pricing convergence with "
+            "Testing Heston option pricing convergence with "
             "higher order FDM operators and Richardson Extrapolation...");
 
-    SavedSettings backup;
-
-    const Real n1 = priceQuality(1.0/50);
+    const Real n1 = priceQuality(1.0/25);
     const Real n3
-        = std::fabs(RichardsonExtrapolation(priceQuality, 1.0/50, 4.0)(2.0));
+        = std::fabs(RichardsonExtrapolation(priceQuality, 1.0/25, 4.0)(2.0));
 
     const Real r2 = std::log(n1/n3)*M_LOG2E;
 
@@ -701,40 +750,96 @@ void NthOrderDerivativeOpTest::testHigerOrderAndRichardsonExtrapolationg() {
     }
 }
 
-#endif
+BOOST_AUTO_TEST_CASE(testCompareFirstDerivativeOpNonUniformGrid) {
+    BOOST_TEST_MESSAGE(
+        "Testing with FirstDerivativeOp on a non-uniform grid...");
 
-test_suite* NthOrderDerivativeOpTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("NthOrderDerivativeOp tests");
+    Array xValues = Exp(Array(7, 0, 0.1));
 
-#ifndef QL_NO_UBLAS_SUPPORT
+    const ext::shared_ptr<Fdm1dMesher> m
+        = ext::make_shared<Predefined1dMesher>(
+            std::vector<Real>(xValues.begin(), xValues.end()));
 
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testSparseMatrixApply));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testFirstOrder2PointsApply));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testFirstOrder3PointsOnUniformGrid));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testFirstOrder5PointsOnUniformGrid));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testFirstOrder2PointsOnUniformGrid));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testFirstOrder4PointsOnUniformGrid));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testFirstOrder2PointsOn2DimUniformGrid));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testSecondOrder3PointsNonUniformGrid));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testSecondOrder4PointsNonUniformGrid));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testThirdOrder4PointsUniformGrid));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testHigerOrderBSOptionPricing));
-    suite->add(QUANTLIB_TEST_CASE(
-        &NthOrderDerivativeOpTest::testHigerOrderAndRichardsonExtrapolationg));
+    const ext::shared_ptr<FdmMesher> m1d(
+        ext::make_shared<FdmMesherComposite>(m));
 
-#endif
+    const auto fx
+        = ext::make_shared<FirstDerivativeOp>(0, m1d);
 
-    return suite;
+    const auto dx
+        = ext::make_shared<NthOrderDerivativeOp>(0, 1, 3, m1d);
+
+    const SparseMatrix fm = fx->toMatrix();
+    const SparseMatrix dm = dx->toMatrix();
+
+    for (Size i=1; i < m->size()-1; ++i) // different boundary conditions
+        for (Size j=0; j < m->size(); ++j)
+            BOOST_CHECK(std::fabs(fm(i, j)- dm(i, j)) < 1e-12);
 }
 
+BOOST_AUTO_TEST_CASE(testCompareFirstDerivativeOp2dUniformGrid) {
+    BOOST_TEST_MESSAGE(
+        "Testing with FirstDerivativeOp on a 2d uniform grid...");
+
+    const ext::shared_ptr<Fdm1dMesher> m1
+        = ext::make_shared<Uniform1dMesher>(0.0, 0.6, 5);
+    const ext::shared_ptr<Fdm1dMesher> m2
+        = ext::make_shared<Uniform1dMesher>(0.0, 1.6, 6);
+
+    const ext::shared_ptr<FdmMesher> mc(
+        ext::make_shared<FdmMesherComposite>(m1, m2));
+
+    const Size n = mc->layout()->dim()[0];
+    const Size m = mc->layout()->dim()[1];
+
+    SparseMatrix fm = FirstDerivativeOp(0, mc).toMatrix();
+    SparseMatrix dm = NthOrderDerivativeOp(0, 1, 3, mc).toMatrix();
+
+    for (Size k=0; k < m; ++k) {
+        const Size idx = k*n;
+        for (Size i=1; i < n-1; ++i)
+            for (Size j=0; j < n*m; ++j)
+                BOOST_CHECK(std::fabs(Real(fm(idx + i, j)) - Real(dm(idx + i, j))) < 1e-12);
+    }
+
+    fm = FirstDerivativeOp(1, mc).toMatrix();
+    dm = NthOrderDerivativeOp(1, 1, 3, mc).toMatrix();
+
+    for (Size i=n; i < n*(m-1); ++i)
+        for (Size j=0; j < n*m; ++j)
+            BOOST_CHECK(std::fabs(Real(fm(i, j)) - Real(dm(i, j))) < 1e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testMixedSecondOrder9PointsOnUniformGrid) {
+    BOOST_TEST_MESSAGE(
+            "Testing nine points mixed second order "
+            "derivative operator on a uniform grid...");
+
+    const ext::shared_ptr<Fdm1dMesher> m
+        = ext::make_shared<Uniform1dMesher>(0.0, 0.6, 5);
+
+    const ext::shared_ptr<FdmMesher> mc(
+        ext::make_shared<FdmMesherComposite>(m, m));
+
+    const SparseMatrix cc =
+            prod(NthOrderDerivativeOp(0, 1, 3, mc).toMatrix(),
+                 NthOrderDerivativeOp(1, 1, 3, mc).toMatrix());
+
+    const SparseMatrix mm = SecondOrderMixedDerivativeOp(0,1,mc).toMatrix();
+
+    const Size n = m->size();
+
+    for (Size i=1; i < n-1; ++i)
+        for (Size j=1; j < n-1; ++j) {
+            const Size idx = i*n+j;
+            for (Size k=1; k < n-1; ++k)
+                for (Size l=1; l < n-1; ++l) {
+                    const Size kdx = k*n+l;
+                    BOOST_CHECK(std::fabs(mm(idx,kdx) - cc(idx,kdx)) < 1e-12);
+                }
+        }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

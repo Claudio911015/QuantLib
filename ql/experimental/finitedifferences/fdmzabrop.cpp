@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -72,13 +72,13 @@ void FdmZabrOp::setTime(Time t1, Time t2) {
 
 Size FdmZabrOp::size() const { return 2; }
 
-Disposable<Array> FdmZabrOp::apply(const Array &u) const {
+Array FdmZabrOp::apply(const Array &u) const {
     return dyMap_.getMap().apply(u) + dxMap_.getMap().apply(u) +
            dxyMap_.apply(u);
 }
 
-Disposable<Array> FdmZabrOp::apply_direction(Size direction,
-                                             const Array &r) const {
+Array FdmZabrOp::apply_direction(Size direction,
+                                 const Array &r) const {
     if (direction == 0)
         return dxMap_.getMap().apply(r);
     else if (direction == 1)
@@ -87,33 +87,32 @@ Disposable<Array> FdmZabrOp::apply_direction(Size direction,
         QL_FAIL("direction too large");
 }
 
-Disposable<Array> FdmZabrOp::apply_mixed(const Array &r) const {
+Array FdmZabrOp::apply_mixed(const Array &r) const {
     return dxyMap_.apply(r);
 }
 
-Disposable<Array> FdmZabrOp::solve_splitting(Size direction, const Array &r,
-                                             Real a) const {
+Array FdmZabrOp::solve_splitting(Size direction, const Array &r,
+                                 Real a) const {
 
     if (direction == 0) {
         return dxMap_.getMap().solve_splitting(r, a, 1.0);
     } else if (direction == 1) {
         return dyMap_.getMap().solve_splitting(r, a, 1.0);
-    } else
+    } else {
         QL_FAIL("direction too large");
 }
+}
 
-Disposable<Array> FdmZabrOp::preconditioner(const Array &r, Real dt) const {
-
+Array FdmZabrOp::preconditioner(const Array &r, Real dt) const {
     return solve_splitting(0, r, dt);
 }
 
-#if !defined(QL_NO_UBLAS_SUPPORT)
-Disposable<std::vector<SparseMatrix> > FdmZabrOp::toMatrixDecomp() const {
-    std::vector<SparseMatrix> retVal(3);
-    retVal[0] = dxMap_.getMap().toMatrix();
-    retVal[1] = dyMap_.getMap().toMatrix();
-    retVal[2] = dxyMap_.toMatrix();
-    return retVal;
+std::vector<SparseMatrix> FdmZabrOp::toMatrixDecomp() const {
+    return {
+        dxMap_.getMap().toMatrix(),
+        dyMap_.getMap().toMatrix(),
+        dxyMap_.toMatrix()
+    };
 }
-#endif
+
 }

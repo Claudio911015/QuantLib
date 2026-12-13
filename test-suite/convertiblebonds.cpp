@@ -11,103 +11,104 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "convertiblebonds.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/experimental/convertiblebonds/convertiblebond.hpp>
-#include <ql/experimental/convertiblebonds/binomialconvertibleengine.hpp>
+#include <ql/instruments/bonds/convertiblebonds.hpp>
 #include <ql/instruments/bonds/zerocouponbond.hpp>
 #include <ql/instruments/bonds/fixedratebond.hpp>
 #include <ql/instruments/bonds/floatingratebond.hpp>
 #include <ql/instruments/vanillaoption.hpp>
+#include <ql/pricingengines/bond/binomialconvertibleengine.hpp>
+#include <ql/pricingengines/bond/discretizedconvertible.hpp>
 #include <ql/pricingengines/vanilla/binomialengine.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/calendars/unitedstates.hpp>
 #include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/termstructures/yield/forwardcurve.hpp>
 #include <ql/termstructures/yield/forwardspreadedtermstructure.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
+#include <ql/termstructures/volatility/optionlet/constantoptionletvol.hpp>
 #include <ql/math/interpolations/backwardflatinterpolation.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/cashflows/couponpricer.hpp>
 #include <ql/cashflows/cashflows.hpp>
+#include <ql/cashflows/simplecashflow.hpp>
 #include <ql/pricingengines/bond/discountingbondengine.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
-namespace {
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
-    struct CommonVars {
-        // global data
-        Date today, issueDate, maturityDate;
-        Calendar calendar;
-        DayCounter dayCounter;
-        Frequency frequency;
-        Natural settlementDays;
+BOOST_AUTO_TEST_SUITE(ConvertibleBondTests)
 
-        RelinkableHandle<Quote> underlying;
-        RelinkableHandle<YieldTermStructure> dividendYield, riskFreeRate;
-        RelinkableHandle<BlackVolTermStructure> volatility;
-        ext::shared_ptr<BlackScholesMertonProcess> process;
+struct CommonVars {
+    // global data
+    Date today, issueDate, maturityDate;
+    Calendar calendar;
+    DayCounter dayCounter;
+    Frequency frequency;
+    Natural settlementDays, fixingDays;
 
-        RelinkableHandle<Quote> creditSpread;
+    RelinkableHandle<Quote> underlying;
+    RelinkableHandle<YieldTermStructure> dividendYield, riskFreeRate;
+    RelinkableHandle<BlackVolTermStructure> volatility;
+    ext::shared_ptr<BlackScholesMertonProcess> process;
 
-        CallabilitySchedule no_callability;
-        DividendSchedule no_dividends;
+    RelinkableHandle<Quote> creditSpread;
 
-        Real faceAmount, redemption, conversionRatio;
+    CallabilitySchedule no_callability;
 
-        // cleanup
-        SavedSettings backup;
+    Real faceAmount, redemption, conversionRatio;
 
-        // setup
-        CommonVars() {
-            calendar = TARGET();
+    // setup
+    CommonVars() {
+        calendar = TARGET();
 
-            today = calendar.adjust(Date::todaysDate());
-            Settings::instance().evaluationDate() = today;
+        today = Settings::instance().evaluationDate();
 
-            dayCounter = Actual360();
-            frequency = Annual;
-            settlementDays = 3;
+        dayCounter = Actual360();
+        frequency = Annual;
+        settlementDays = 3;
 
-            issueDate = calendar.advance(today,2,Days);
-            maturityDate = calendar.advance(issueDate, 10, Years);
-            // reset to avoid inconsistencies as the schedule is backwards
-            issueDate = calendar.advance(maturityDate, -10, Years);
+        fixingDays = 2;
+        issueDate = calendar.advance(today, fixingDays, Days);
+        maturityDate = calendar.advance(issueDate, 10, Years);
+        // reset to avoid inconsistencies as the schedule is backwards
+        issueDate = calendar.advance(maturityDate, -10, Years);
+        fixingDays = calendar.businessDaysBetween(today, issueDate);
 
-            underlying.linkTo(ext::make_shared<SimpleQuote>(50.0));
-            dividendYield.linkTo(flatRate(today, 0.02, dayCounter));
-            riskFreeRate.linkTo(flatRate(today, 0.05, dayCounter));
-            volatility.linkTo(flatVol(today, 0.15, dayCounter));
+        underlying.linkTo(ext::make_shared<SimpleQuote>(50.0));
+        dividendYield.linkTo(flatRate(today, 0.02, dayCounter));
+        riskFreeRate.linkTo(flatRate(today, 0.05, dayCounter));
+        volatility.linkTo(flatVol(today, 0.15, dayCounter));
 
-            process = ext::make_shared<BlackScholesMertonProcess>(
+        process = ext::make_shared<BlackScholesMertonProcess>(
                     underlying, dividendYield, riskFreeRate, volatility);
 
-            creditSpread.linkTo(ext::make_shared<SimpleQuote>(0.005));
+        creditSpread.linkTo(ext::make_shared<SimpleQuote>(0.005));
 
-            // it fails with 1000000
-            // faceAmount = 1000000.0;
-            faceAmount = 100.0;
-            redemption = 100.0;
-            conversionRatio = redemption/underlying->value();
-        }
-    };
-
-}
+        // it fails with 1000000
+        // faceAmount = 1000000.0;
+        faceAmount = 100.0;
+        redemption = 100.0;
+        conversionRatio = redemption/underlying->value();
+    }
+};
 
 
-void ConvertibleBondTest::testBond() {
+BOOST_AUTO_TEST_CASE(testBond) {
 
     /* when deeply out-of-the-money, the value of the convertible bond
        should equal that of the underlying plain-vanilla bond. */
@@ -127,12 +128,13 @@ void ConvertibleBondTest::testBond() {
 
     Size timeSteps = 1001;
     ext::shared_ptr<PricingEngine> engine =
-        ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein> >(
-            vars.process, timeSteps);
+        ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein> >(vars.process,
+            timeSteps, 
+            vars.creditSpread);
 
     Handle<YieldTermStructure> discountCurve(
          ext::make_shared<ForwardSpreadedTermStructure>(vars.riskFreeRate,
-                                                          vars.creditSpread));
+                                                        vars.creditSpread));
 
     // zero-coupon
 
@@ -144,16 +146,14 @@ void ConvertibleBondTest::testBond() {
                       .backwards();
 
     ConvertibleZeroCouponBond euZero(euExercise, vars.conversionRatio,
-                                     vars.no_dividends, vars.no_callability,
-                                     vars.creditSpread,
+                                     vars.no_callability,
                                      vars.issueDate, vars.settlementDays,
                                      vars.dayCounter, schedule,
                                      vars.redemption);
     euZero.setPricingEngine(engine);
 
     ConvertibleZeroCouponBond amZero(amExercise, vars.conversionRatio,
-                                     vars.no_dividends, vars.no_callability,
-                                     vars.creditSpread,
+                                     vars.no_callability,
                                      vars.issueDate, vars.settlementDays,
                                      vars.dayCounter, schedule,
                                      vars.redemption);
@@ -196,16 +196,14 @@ void ConvertibleBondTest::testBond() {
                              .backwards();
 
     ConvertibleFixedCouponBond euFixed(euExercise, vars.conversionRatio,
-                                       vars.no_dividends, vars.no_callability,
-                                       vars.creditSpread,
+                                       vars.no_callability,
                                        vars.issueDate, vars.settlementDays,
                                        coupons, vars.dayCounter,
                                        schedule, vars.redemption);
     euFixed.setPricingEngine(engine);
 
     ConvertibleFixedCouponBond amFixed(amExercise, vars.conversionRatio,
-                                       vars.no_dividends, vars.no_callability,
-                                       vars.creditSpread,
+                                       vars.no_callability,
                                        vars.issueDate, vars.settlementDays,
                                        coupons, vars.dayCounter,
                                        schedule, vars.redemption);
@@ -239,24 +237,21 @@ void ConvertibleBondTest::testBond() {
 
     ext::shared_ptr<IborIndex> index =
         ext::make_shared<Euribor1Y>(discountCurve);
-    Natural fixingDays = 2;
     std::vector<Real> gearings(1, 1.0);
     std::vector<Rate> spreads;
 
     ConvertibleFloatingRateBond euFloating(euExercise, vars.conversionRatio,
-                                           vars.no_dividends, vars.no_callability,
-                                           vars.creditSpread,
+                                           vars.no_callability,
                                            vars.issueDate, vars.settlementDays,
-                                           index, fixingDays, spreads,
+                                           index, vars.fixingDays, spreads,
                                            vars.dayCounter, schedule,
                                            vars.redemption);
     euFloating.setPricingEngine(engine);
 
     ConvertibleFloatingRateBond amFloating(amExercise, vars.conversionRatio,
-                                           vars.no_dividends, vars.no_callability,
-                                           vars.creditSpread,
+                                           vars.no_callability,
                                            vars.issueDate, vars.settlementDays,
-                                           index, fixingDays, spreads,
+                                           index, vars.fixingDays, spreads,
                                            vars.dayCounter, schedule,
                                            vars.redemption);
     amFloating.setPricingEngine(engine);
@@ -271,7 +266,7 @@ void ConvertibleBondTest::testBond() {
                            DateGeneration::Backward, false);
 
     FloatingRateBond floating(vars.settlementDays, vars.faceAmount, floatSchedule,
-                              index, vars.dayCounter, Following, fixingDays,
+                              index, vars.dayCounter, Following, vars.fixingDays,
                               gearings, spreads,
                               std::vector<Rate>(), std::vector<Rate>(),
                               false,
@@ -299,7 +294,57 @@ void ConvertibleBondTest::testBond() {
     }
 }
 
-void ConvertibleBondTest::testOption() {
+BOOST_AUTO_TEST_CASE(testBinomialConversionAtMaturity) {
+
+    BOOST_TEST_MESSAGE("Testing binomial convertible-bond conversion at maturity...");
+
+    Date today(21, September, 2026);
+    Settings::instance().evaluationDate() = today;
+    DayCounter dc = Actual365Fixed();
+    Date maturity = today + 91;
+    auto spot = ext::make_shared<SimpleQuote>(100.0);
+    Rate r = 0.05;
+    Volatility sigma = 0.15;
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(spot), Handle<YieldTermStructure>(flatRate(today, 0.0, dc)),
+        Handle<YieldTermStructure>(flatRate(today, r, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, sigma, dc)));
+    Handle<Quote> creditSpread(ext::make_shared<SimpleQuote>(0.0));
+    Size timeSteps = 51;
+    auto engine = ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein>>(
+        process, timeSteps, creditSpread);
+    auto europeanExercise = ext::make_shared<EuropeanExercise>(maturity);
+    auto americanExercise = ext::make_shared<AmericanExercise>(maturity, maturity);
+    Schedule schedule = MakeSchedule().from(today).to(maturity).withFrequency(Once)
+                                      .withCalendar(NullCalendar()).withConvention(Unadjusted);
+    Real conversionRatio = 2.0;
+    Real redemption = 100.0;
+    CallabilitySchedule noCallability;
+    ConvertibleZeroCouponBond european(europeanExercise, conversionRatio, noCallability,
+                                       today, 0, dc, schedule, redemption);
+    ConvertibleZeroCouponBond american(americanExercise, conversionRatio, noCallability,
+                                       today, 0, dc, schedule, redemption);
+    european.setPricingEngine(engine);
+    american.setPricingEngine(engine);
+    Real europeanValue = european.NPV();
+    Real americanValue = american.NPV();
+
+    // Even the lowest terminal CRR stock node converts for more than redemption.
+    // Discounting that minimum payoff with the TF lattice's simple rate gives a lower bound.
+    Time dt = dc.yearFraction(today, maturity) / timeSteps;
+    Real minimumConversion = conversionRatio * spot->value()
+                           * std::exp(-(timeSteps * sigma * std::sqrt(dt)));
+    Real lowerBound = minimumConversion / std::pow(1.0 + r * dt, timeSteps);
+    BOOST_REQUIRE_GT(minimumConversion, redemption);
+    BOOST_CHECK_MESSAGE(americanValue >= lowerBound - 1.0e-10,
+                        "Terminal-only American convertible value " << americanValue
+                        << " is below discounted minimum conversion value " << lowerBound);
+    BOOST_CHECK_MESSAGE(std::fabs(americanValue - europeanValue) <= 1.0e-10,
+                        "Terminal-only American convertible value " << americanValue
+                        << " differs from European value " << europeanValue);
+}
+
+BOOST_AUTO_TEST_CASE(testOption) {
 
     /* a zero-coupon convertible bond with no credit spread is
        equivalent to a call option. */
@@ -317,10 +362,10 @@ void ConvertibleBondTest::testOption() {
     Size timeSteps = 2001;
     ext::shared_ptr<PricingEngine> engine =
         ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein> >(
-                                                     vars.process, timeSteps);
+            vars.process, timeSteps, vars.creditSpread);
     ext::shared_ptr<PricingEngine> vanillaEngine =
         ext::make_shared<BinomialVanillaEngine<CoxRossRubinstein> >(
-                                                     vars.process, timeSteps);
+            vars.process, timeSteps);
 
     vars.creditSpread.linkTo(ext::make_shared<SimpleQuote>(0.0));
 
@@ -335,8 +380,7 @@ void ConvertibleBondTest::testOption() {
                                       .backwards();
 
     ConvertibleZeroCouponBond euZero(euExercise, vars.conversionRatio,
-                                     vars.no_dividends, vars.no_callability,
-                                     vars.creditSpread,
+                                     vars.no_callability,
                                      vars.issueDate, vars.settlementDays,
                                      vars.dayCounter, schedule,
                                      vars.redemption);
@@ -360,12 +404,133 @@ void ConvertibleBondTest::testOption() {
     }
 }
 
-void ConvertibleBondTest::testRegression() {
+BOOST_AUTO_TEST_CASE(testDividendsSpanningSettlementDate) {
+    BOOST_TEST_MESSAGE(
+        "Testing convertible bond dividend values spanning the settlement date...");
+
+    Settings::instance().evaluationDate() = Date(15, January, 2024);
+    CommonVars vars;
+
+    ConvertibleBond::arguments args;
+    args.exercise = ext::make_shared<EuropeanExercise>(vars.maturityDate);
+    args.conversionRatio = vars.conversionRatio;
+    args.cashflows.push_back(
+        ext::make_shared<SimpleCashFlow>(vars.redemption, vars.maturityDate));
+    args.issueDate = vars.issueDate;
+    args.settlementDate =
+        vars.calendar.advance(vars.today, vars.settlementDays, Days);
+    args.settlementDays = vars.settlementDays;
+    args.redemption = vars.redemption;
+
+    const Date beforeSettlement = vars.calendar.advance(vars.today, 1, Days);
+    const Date afterSettlement = vars.calendar.advance(args.settlementDate, 1, Years);
+    const Real futureAmount = 10.0;
+    const DividendSchedule dividends = {
+        ext::make_shared<FixedDividend>(1.0, beforeSettlement),
+        ext::make_shared<FixedDividend>(futureAmount, afterSettlement)};
+
+    DiscretizedConvertible convertible(args, vars.process, dividends,
+                                       vars.creditSpread);
+
+    const Real expected =
+        futureAmount * vars.riskFreeRate->discount(afterSettlement);
+    BOOST_CHECK_EQUAL(convertible.dividendValues().size(), 1);
+    QL_CHECK_CLOSE(convertible.dividendValues()[0], expected, 1.0e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testDividendBetweenEvaluationAndSettlement) {
+    BOOST_TEST_MESSAGE(
+        "Testing that a dividend between evaluation and settlement date "
+        "is dropped from the convertible bond price...");
+
+    // Evaluation date with a non-zero settlement lag so that a dividend
+    // can fall strictly between the evaluation date and the settlement date.
+    Date today = Date(15, January, 2024);
+    Settings::instance().evaluationDate() = today;
+
+    Calendar calendar = TARGET();
+    DayCounter dayCounter = Actual360();
+    Natural settlementDays = 3;
+    Date settlementDate = calendar.advance(today, settlementDays, Days);
+
+    // A dividend strictly between the evaluation date and settlement date.
+    Date exDivDate = calendar.advance(today, 1, Days);
+    QL_REQUIRE(exDivDate > today && exDivDate < settlementDate,
+               "test setup: ex-div date must fall in the settlement lag");
+    Real dividendAmount = 2.0;
+
+    // Build a simple zero-coupon convertible bond.
+    Date maturityDate = calendar.advance(today, 2, Years);
+    Real redemption = 100.0;
+    Real spot = 50.0;
+    Real conversionRatio = 2.0;
+
+    Handle<Quote> underlying(ext::make_shared<SimpleQuote>(spot));
+    Handle<YieldTermStructure> dividendYield(
+        ext::make_shared<FlatForward>(today, 0.0, dayCounter));
+    Handle<YieldTermStructure> riskFreeRate(
+        ext::make_shared<FlatForward>(today, 0.05, dayCounter));
+    Handle<BlackVolTermStructure> volatility(
+        ext::make_shared<BlackConstantVol>(today, calendar, 0.20, dayCounter));
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        underlying, dividendYield, riskFreeRate, volatility);
+
+    Handle<Quote> creditSpread(ext::make_shared<SimpleQuote>(0.0));
+
+    Schedule schedule(maturityDate - 1*Years, maturityDate,
+                      Period(Annual), calendar,
+                      Unadjusted, Unadjusted,
+                      DateGeneration::Backward, false);
+
+    auto exercise = ext::make_shared<EuropeanExercise>(maturityDate);
+    ConvertibleZeroCouponBond bond(exercise, conversionRatio,
+                                    CallabilitySchedule(),
+                                    today, settlementDays,
+                                    dayCounter, schedule,
+                                    redemption);
+
+    DividendSchedule dividendsWith = {
+        ext::make_shared<FixedDividend>(dividendAmount, exDivDate)};
+    DividendSchedule dividendsEmpty;
+
+    auto engineWith = ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein> >(
+        process, 500, creditSpread, dividendsWith);
+    auto engineWithout = ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein> >(
+        process, 500, creditSpread, dividendsEmpty);
+
+    bond.setPricingEngine(engineWith);
+    Real priceWithDividend = bond.NPV();
+
+    bond.setPricingEngine(engineWithout);
+    Real priceWithoutDividend = bond.NPV();
+
+    // The in-lag dividend must reduce the price: it is subtracted
+    // from s0 but never added back inside the tree (which is
+    // anchored at the settlementDate).
+    if (priceWithDividend >= priceWithoutDividend) {
+        BOOST_ERROR("in-lag dividend did not reduce the convertible bond price:"
+                    << "\n    with dividend:    " << priceWithDividend
+                    << "\n    without dividend: " << priceWithoutDividend
+                    << "\n    expected: with < without (dividend value must not vanish)");
+    }
+
+    // The price drop should be economically meaningful: roughly the dividend
+    // amount rolled forward to the settlement date (zero rates here, so
+    // approximately the dividend amount itself).  We use a wide tolerance
+    // because the convertible's optionality dampens the spot sensitivity.
+    Real expectedDrop = dividendAmount * conversionRatio;
+    Real actualDrop = priceWithoutDividend - priceWithDividend;
+    if (actualDrop < 0.5 * expectedDrop) {
+        BOOST_ERROR("in-lag dividend price drop is too small:"
+                    << "\n    actual drop:   " << actualDrop
+                    << "\n    expected (~):  " << expectedDrop);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testRegression) {
 
     BOOST_TEST_MESSAGE(
        "Testing fixed-coupon convertible bond in known regression case...");
-
-    SavedSettings backup;
 
     Date today = Date(23, December, 2008);
     Date tomorrow = today + 1;
@@ -409,14 +574,14 @@ void ConvertibleBondTest::testRegression() {
                                  tomorrow, NullCalendar(), 21.685235548092248,
                                  Thirty360(Thirty360::BondBasis)));
 
-    ext::shared_ptr<BlackProcess> process =
+    auto process =
         ext::make_shared<BlackProcess>(u,r,sigma);
 
     Handle<Quote> spread(ext::make_shared<SimpleQuote>(0.11498700678012874));
 
     Date issueDate(23, July, 2008);
     Date maturityDate(1, August, 2013);
-    Calendar calendar = UnitedStates();
+    Calendar calendar = UnitedStates(UnitedStates::GovernmentBond);
     Schedule schedule = MakeSchedule().from(issueDate)
                                       .to(maturityDate)
                                       .withTenor(6*Months)
@@ -433,13 +598,12 @@ void ConvertibleBondTest::testRegression() {
     Real redemption = 100.0;
 
     ConvertibleFixedCouponBond bond(exercise, conversionRatio,
-                                    no_dividends, no_callability,
-                                    spread, issueDate, settlementDays,
+                                    no_callability,
+                                    issueDate, settlementDays,
                                     coupons, dayCounter,
                                     schedule, redemption);
-    bond.setPricingEngine(
-        ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein> >(
-                                                              process, 600));
+    bond.setPricingEngine(ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein> >(
+        process, 600, spread, no_dividends));
 
     try {
         Real x = bond.NPV();  // should throw; if not, an INF was not detected.
@@ -453,13 +617,49 @@ void ConvertibleBondTest::testRegression() {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testConvertibleFloatingRateBondCouponPricerUpdates) {
+    BOOST_TEST_MESSAGE("Testing convertible floater updates after a caplet volatility change...");
 
-test_suite* ConvertibleBondTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Convertible bond tests");
+    const CommonVars vars;
+    // Quarterly payments on a six-month index give a volatility-dependent timing adjustment.
+    const Schedule schedule(vars.today + 3 * Months, vars.today + 4 * Years, 3 * Months,
+                            vars.calendar, ModifiedFollowing, ModifiedFollowing,
+                            DateGeneration::Forward, false);
+    const auto index = ext::make_shared<Euribor6M>(vars.riskFreeRate);
+    const auto exercise = ext::make_shared<EuropeanExercise>(schedule.endDate());
+    const auto engine = ext::make_shared<BinomialConvertibleEngine<CoxRossRubinstein>>(
+        vars.process, 101, vars.creditSpread);
 
-    suite->add(QUANTLIB_TEST_CASE(&ConvertibleBondTest::testBond));
-    suite->add(QUANTLIB_TEST_CASE(&ConvertibleBondTest::testOption));
-    suite->add(QUANTLIB_TEST_CASE(&ConvertibleBondTest::testRegression));
+    const auto makeBond = [&](const ext::shared_ptr<SimpleQuote>& quote) {
+        auto bond = ext::make_shared<ConvertibleFloatingRateBond>(
+            exercise, vars.conversionRatio, vars.no_callability, schedule.startDate(),
+            vars.settlementDays, index, 2, std::vector<Spread>{0.001}, vars.dayCounter, schedule);
+        const Handle<OptionletVolatilityStructure> volatility(
+            ext::make_shared<ConstantOptionletVolatility>(
+                vars.today, vars.calendar, ModifiedFollowing, Handle<Quote>(quote),
+                vars.dayCounter));
+        const auto pricer = ext::make_shared<BlackIborCouponPricer>(
+            volatility, BlackIborCouponPricer::BivariateLognormal);
+        setCouponPricer(bond->cashflows(), pricer);
+        bond->setPricingEngine(engine);
+        return bond;
+    };
 
-    return suite;
+    const auto quote = ext::make_shared<SimpleQuote>(0.20);
+    const auto bond = makeBond(quote);
+    const Real before = bond->NPV();
+    const Real fresh = makeBond(ext::make_shared<SimpleQuote>(0.40))->NPV();
+    BOOST_REQUIRE_MESSAGE(std::fabs(Real(fresh - before)) > 1e-6,
+                          "Caplet volatility should change the price of the convertible bond");
+
+    Flag flag;
+    flag.registerWith(bond);
+    quote->setValue(0.40);
+    BOOST_CHECK(flag.isUp());
+    const Real moved = bond->NPV();
+    QL_CHECK_SMALL(moved - fresh, 1e-10);
 }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

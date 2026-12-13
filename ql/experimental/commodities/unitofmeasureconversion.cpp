@@ -3,6 +3,7 @@
 /*
  Copyright (C) 2008 J. Erik Radmall
  Copyright (C) 2009 StatPro Italia srl
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -11,7 +12,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -30,6 +31,7 @@ namespace QuantLib {
                                            const UnitOfMeasure& source,
                                            const UnitOfMeasure& target,
                                            Real conversionFactor) {
+        QL_REQUIRE(conversionFactor > 0.0, "unit-of-measure conversion factor must be positive");
         data_ = ext::make_shared<UnitOfMeasureConversion::Data>(
               commodityType, source, target,
                                                 conversionFactor, Direct);
@@ -94,6 +96,8 @@ namespace QuantLib {
     UnitOfMeasureConversion UnitOfMeasureConversion::chain(
                                             const UnitOfMeasureConversion& r1,
                                             const UnitOfMeasureConversion& r2) {
+        QL_REQUIRE(r1.data_->conversionFactor > 0.0 && r2.data_->conversionFactor > 0.0,
+                   "unit-of-measure conversion factors in chain must be positive");
         UnitOfMeasureConversion result(r1, r2);
         result.data_->type = Derived;
         if (r1.data_->source == r2.data_->source) {
@@ -119,6 +123,8 @@ namespace QuantLib {
         } else {
             QL_FAIL("conversion factors not chainable");
         }
+        QL_ENSURE(result.data_->conversionFactor > 0.0,
+                  "derived unit-of-measure conversion factor is not positive");
         return result;
     }
 

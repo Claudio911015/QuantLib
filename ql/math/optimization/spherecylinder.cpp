@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -19,7 +19,6 @@
 
 #include <ql/math/optimization/spherecylinder.hpp>
 #include <ql/errors.hpp>
-#include <ql/functional.hpp>
 #include <algorithm>
 
 namespace QuantLib {
@@ -83,46 +82,29 @@ namespace QuantLib {
     : r_(r), s_(s), alpha_(alpha), z1_(z1), z2_(z2), z3_(z3), zweight_(zweight)
     {
 
-        QL_REQUIRE(r>0,
-                   "sphere must have positive radius");
+        QL_REQUIRE(r > 0, "sphere must have positive radius");
 
-        s = std::max(s,0.0);
-         QL_REQUIRE(alpha>0,
-                   "cylinder centre must have positive coordinate");
+        s = std::max(s, 0.0);
+        QL_REQUIRE(alpha > 0, "cylinder centre must have positive coordinate");
 
-        if (std::fabs(alpha-s) > r )
-            nonEmpty_=false;
-        else
-            nonEmpty_=true;
+        nonEmpty_ = std::fabs(alpha - s) <= r;
 
-        Real cylinderInside = r*r - (s + alpha)*(s+alpha);
+        Real cylinderInside = r * r - (s + alpha) * (s + alpha);
 
-        if (cylinderInside >0.0)
-        {
-            topValue_ = alpha+s;
-            bottomValue_ = alpha-s;
-        }
-        else
-        {
+        if (cylinderInside > 0.0) {
+            topValue_ = alpha + s;
+            bottomValue_ = alpha - s;
+        } else {
+            bottomValue_ = alpha - s;
+            Real tmp = r * r - (s * s + alpha * alpha);
 
-            bottomValue_ = alpha-s;
-            Real tmp = r*r - (s *s+alpha*alpha);
-
-            if (  tmp <=0)
-            { // max to left of maximimum
-                Real topValue2 = std::sqrt(s*s - tmp*tmp/(4*alpha*alpha));
-                topValue_ = alpha -std::sqrt(s*s - topValue2*topValue2);
-
+            if (tmp <= 0) { // max to left of maximum
+                Real topValue2 = std::sqrt(s * s - tmp * tmp / (4 * alpha * alpha));
+                topValue_ = alpha - std::sqrt(s * s - topValue2 * topValue2);
+            } else {
+                topValue_ = alpha + tmp / (2.0 * alpha);
             }
-            else
-            {
-                topValue_ = alpha+ tmp/(2.0*alpha);
-
-            }
-
-
         }
-
     }
 
     bool SphereCylinderOptimizer::isIntersectionNonEmpty() const {
@@ -135,15 +117,12 @@ namespace QuantLib {
                                               Real& y2,
                                               Real& y3) const
     {
-         using namespace ext::placeholders;
-
          Real x1,x2,x3;
          findByProjection(x1,x2,x3);
 
          y1 = BrentMinimize(
                 bottomValue_, x1, topValue_,tolerance, maxIterations,
-                ext::bind(
-                      &SphereCylinderOptimizer::objectiveFunction, this, _1));
+                [&](Real x){ return objectiveFunction(x); });
          y2 =std::sqrt(s_*s_ - (y1-alpha_)*(y1-alpha_));
          y3= std::sqrt(r_*r_ - y1*y1-y2*y2);
     }
@@ -154,7 +133,7 @@ namespace QuantLib {
 
         Real x2sq = s_*s_ - (x1-alpha_)*(x1-alpha_);
          // a negative number will be minuscule and a result of rounding error
-        Real x2 = x2sq >= 0.0 ? std::sqrt(x2sq) : 0.0;
+        Real x2 = x2sq >= 0.0 ? Real(std::sqrt(x2sq)) : 0.0;
         Real x3= std::sqrt(r_*r_ - x1*x1-x2*x2);
 
         Real err=0.0;

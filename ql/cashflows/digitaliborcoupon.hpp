@@ -12,7 +12,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -32,7 +32,7 @@
 
 namespace QuantLib {
 
-    //! Ibor rate coupon with digital digital call/put option
+    //! Ibor rate coupon with digital call/put option
     class DigitalIborCoupon : public DigitalCoupon {
       public:
         DigitalIborCoupon(
@@ -45,13 +45,12 @@ namespace QuantLib {
             Position::Type putPosition = Position::Long,
             bool isPutATMIncluded = false,
             Rate putDigitalPayoff = Null<Rate>(),
-            const ext::shared_ptr<DigitalReplication> &replication =
-                ext::shared_ptr<DigitalReplication>(new DigitalReplication),
+            const ext::shared_ptr<DigitalReplication>& replication = {},
             bool nakedOption =false);
 
         //! \name Visitability
         //@{
-        virtual void accept(AcyclicVisitor&);
+        void accept(AcyclicVisitor&) override;
         //@}
     };
 
@@ -59,8 +58,7 @@ namespace QuantLib {
     //! helper class building a sequence of digital ibor-rate coupons
     class DigitalIborLeg {
       public:
-        DigitalIborLeg(const Schedule& schedule,
-                       const ext::shared_ptr<IborIndex>& index);
+        DigitalIborLeg(Schedule schedule, ext::shared_ptr<IborIndex> index);
         DigitalIborLeg& withNotionals(Real notional);
         DigitalIborLeg& withNotionals(const std::vector<Real>& notionals);
         DigitalIborLeg& withPaymentDayCounter(const DayCounter&);
@@ -84,9 +82,7 @@ namespace QuantLib {
         DigitalIborLeg& withPutATM(bool flag = true);
         DigitalIborLeg& withPutPayoffs(Rate payoff);
         DigitalIborLeg& withPutPayoffs(const std::vector<Rate>& payoffs);
-        DigitalIborLeg &withReplication(
-            const ext::shared_ptr<DigitalReplication> &replication =
-                ext::shared_ptr<DigitalReplication>(new DigitalReplication));
+        DigitalIborLeg& withReplication(const ext::shared_ptr<DigitalReplication>&);
         DigitalIborLeg& withNakedOption(bool nakedOption = true);
 
         operator Leg() const;
@@ -95,17 +91,17 @@ namespace QuantLib {
         ext::shared_ptr<IborIndex> index_;
         std::vector<Real> notionals_;
         DayCounter paymentDayCounter_;
-        BusinessDayConvention paymentAdjustment_;
+        BusinessDayConvention paymentAdjustment_ = Following;
         std::vector<Natural> fixingDays_;
         std::vector<Real> gearings_;
         std::vector<Spread> spreads_;
-        bool inArrears_;
+        bool inArrears_ = false;
         std::vector<Rate> callStrikes_, callPayoffs_;
-        Position::Type longCallOption_;
-        bool callATM_;
+        Position::Type longCallOption_ = Position::Long;
+        bool callATM_ = false;
         std::vector<Rate> putStrikes_, putPayoffs_;
-        Position::Type longPutOption_;
-        bool putATM_;
+        Position::Type longPutOption_ = Position::Long;
+        bool putATM_ = false;
         ext::shared_ptr<DigitalReplication> replication_;
         bool nakedOption_;
     };

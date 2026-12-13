@@ -11,19 +11,18 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/models/volatility/garch.hpp>
+#include <ql/math/autocovariance.hpp>
 #include <ql/math/optimization/leastsquare.hpp>
 #include <ql/math/optimization/simplex.hpp>
-#include <ql/math/autocovariance.hpp>
-#include <ql/math/functional.hpp>
-#include <boost/foreach.hpp>
+#include <ql/models/volatility/garch.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -33,12 +32,12 @@ namespace QuantLib {
 
         class Garch11Constraint : public Constraint {
           private:
-            class Impl : public Constraint::Impl {
+            class Impl final : public Constraint::Impl {
                 Real gammaLower_, gammaUpper_;
               public:
                 Impl (Real gammaLower, Real gammaUpper)
                 : gammaLower_(gammaLower), gammaUpper_(gammaUpper) {}
-                bool test(const Array &x) const {
+                bool test(const Array& x) const override {
                     QL_REQUIRE(x.size() >= 3, "size of parameters vector < 3");
                     return x[0] > 0 && x[1] >= 0 && x[2] >= 0
                         && x[1] + x[2] < gammaUpper_
@@ -47,18 +46,18 @@ namespace QuantLib {
             };
           public:
             Garch11Constraint(Real gammaLower, Real gammaUpper)
-            : Constraint(ext::shared_ptr<Constraint::Impl>(
-                      new Garch11Constraint::Impl(gammaLower, gammaUpper))) {}
+            : Constraint(ext::make_shared<Garch11Constraint::Impl>(gammaLower, gammaUpper)) {}
         };
 
 
         class Garch11CostFunction : public CostFunction {
           public:
             explicit Garch11CostFunction (const std::vector<Volatility> &);
-            virtual Real value(const Array& x) const;
-            virtual Disposable<Array> values(const Array& x) const;
-            virtual void gradient(Array& grad, const Array& x) const;
-            virtual Real valueAndGradient(Array& grad, const Array& x) const;
+            Real value(const Array& x) const override;
+            Array values(const Array& x) const override;
+            void gradient(Array& grad, const Array& x) const override;
+            Real valueAndGradient(Array& grad, const Array& x) const override;
+
           private:
             const std::vector<Volatility> &r2_;
         };
@@ -71,7 +70,7 @@ namespace QuantLib {
             Real retval(0.0);
             Real sigma2 = 0;
             Real u2 = 0;
-            BOOST_FOREACH (Volatility r2, r2_) {
+            for (auto r2 : r2_) {
                 sigma2 = x[0] + x[1] * u2 + x[2] * sigma2;
                 u2 = r2;
                 retval += std::log(sigma2) + u2 / sigma2;
@@ -79,12 +78,12 @@ namespace QuantLib {
             return retval / (2.0*r2_.size());
         }
 
-        Disposable<Array> Garch11CostFunction::values(const Array& x) const {
+        Array Garch11CostFunction::values(const Array& x) const {
             Array retval (r2_.size());
             Real sigma2 = 0;
             Real u2 = 0;
             Size i = 0;
-            BOOST_FOREACH (Volatility r2, r2_) {
+            for (auto r2 : r2_) {
                 sigma2 = x[0] + x[1] * u2 + x[2] * sigma2;
                 u2 = r2;
                 retval[i++] = (std::log(sigma2) + u2 / sigma2)/(2.0*r2_.size());
@@ -99,7 +98,7 @@ namespace QuantLib {
             Real sigma2prev = sigma2;
             Real u2prev = u2;
             Real norm = 2.0 * r2_.size();
-            BOOST_FOREACH (Volatility r2, r2_) {
+            for (auto r2 : r2_) {
                 sigma2 = x[0] + x[1] * u2 + x[2] * sigma2;
                 u2 = r2;
                 Real w = (sigma2 - u2) / (sigma2*sigma2);
@@ -110,7 +109,7 @@ namespace QuantLib {
                 sigma2prev = sigma2;
             }
             std::transform(grad.begin(), grad.end(), grad.begin(),
-                           divide_by<Real>(norm));
+                           [=](Real x) -> Real { return x / norm; });
         }
 
         Real Garch11CostFunction::valueAndGradient(Array& grad,
@@ -122,7 +121,7 @@ namespace QuantLib {
             Real sigma2prev = sigma2;
             Real u2prev = u2;
             Real norm = 2.0 * r2_.size();
-            BOOST_FOREACH (Volatility r2, r2_) {
+            for (auto r2 : r2_) {
                 sigma2 = x[0] + x[1] * u2 + x[2] * sigma2;
                 u2 = r2;
                 retval += std::log(sigma2) + u2 / sigma2;
@@ -134,30 +133,29 @@ namespace QuantLib {
                 sigma2prev = sigma2;
             }
             std::transform(grad.begin(), grad.end(), grad.begin(),
-                           divide_by<Real>(norm));
+                           [=](Real x) -> Real { return x / norm; });
             return retval / norm;
         }
 
 
         class FitAcfProblem : public LeastSquareProblem {
           public:
-            FitAcfProblem(Real A2, const Array &acf,
-                          const std::vector<std::size_t> &idx);
-            virtual Size size();
-            virtual void targetAndValue(const Array& x, Array& target,
-                                        Array& fct2fit);
-            virtual void targetValueAndGradient(const Array& x,
-                                                Matrix& grad_fct2fit,
-                                                Array& target, Array& fct2fit);
+            FitAcfProblem(Real A2, Array acf, std::vector<std::size_t> idx);
+            Size size() override;
+            void targetAndValue(const Array& x, Array& target, Array& fct2fit) override;
+            void targetValueAndGradient(const Array& x,
+                                        Matrix& grad_fct2fit,
+                                        Array& target,
+                                        Array& fct2fit) override;
+
           private:
             Real A2_;
             Array acf_;
             std::vector<std::size_t> idx_;
         };
 
-        FitAcfProblem::FitAcfProblem(Real A2, const Array &acf,
-                                     const std::vector<std::size_t> &idx)
-        : A2_(A2), acf_(acf), idx_(idx) {}
+        FitAcfProblem::FitAcfProblem(Real A2, Array acf, std::vector<std::size_t> idx)
+        : A2_(A2), acf_(std::move(acf)), idx_(std::move(idx)) {}
 
         Size FitAcfProblem::size() { return idx_.size(); }
 
@@ -207,12 +205,12 @@ namespace QuantLib {
 
         class FitAcfConstraint : public Constraint {
           private:
-            class Impl : public Constraint::Impl {
+            class Impl final : public Constraint::Impl {
                 Real gammaLower_, gammaUpper_;
               public:
                 Impl(Real gammaLower, Real gammaUpper)
                 : gammaLower_(gammaLower), gammaUpper_(gammaUpper) {}
-                bool test(const Array &x) const {
+                bool test(const Array& x) const override {
                     QL_REQUIRE(x.size() >= 2, "size of parameters vector < 2");
                     return x[0] >= gammaLower_ && x[0] < gammaUpper_
                         && x[1] >= 0 && x[1] <= x[0];
@@ -220,8 +218,7 @@ namespace QuantLib {
             };
           public:
             FitAcfConstraint(Real gammaLower, Real gammaUpper)
-            : Constraint(ext::shared_ptr<Constraint::Impl>(
-                       new FitAcfConstraint::Impl(gammaLower, gammaUpper))) {}
+            : Constraint(ext::make_shared<FitAcfConstraint::Impl>(gammaLower, gammaUpper)) {}
         };
 
 
@@ -236,7 +233,7 @@ namespace QuantLib {
             Real A = mean_r2*mean_r2/A4; // 1/sigma^2
             Real B = A21 / A4; // rho(1)
 
-            Real gammaLower = A <= 1./3. - tol_level ? std::sqrt((1 - 3*A)/(3 - 3*A)) + tol_level : tol_level;
+            Real gammaLower = A <= 1./3. - tol_level ? std::sqrt((1 - 3*A)/(3 - 3*A)) + tol_level : Real(tol_level);
             Garch11Constraint constraints(gammaLower, 1.0 - tol_level);
 
             Real gamma = gammaLower + (1 - gammaLower) * 0.5;
@@ -322,7 +319,7 @@ namespace QuantLib {
             Real A4 = acf[0] + mean_r2*mean_r2;
             Real A = mean_r2*mean_r2/A4; // 1/sigma^2
             Real B = A21 / A4; // rho(1)
-            Real gammaLower = A <= 1./3. - tol_level ? std::sqrt((1 - 3*A)/(3 - 3*A)) + tol_level : tol_level;
+            Real gammaLower = A <= 1./3. - tol_level ? std::sqrt((1 - 3*A)/(3 - 3*A)) + tol_level : Real(tol_level);
             Garch11Constraint constraints(gammaLower, 1.0 - tol_level);
 
             // ACF
@@ -375,7 +372,7 @@ namespace QuantLib {
     Garch11::calculate(const time_series& quoteSeries,
                        Real alpha, Real beta, Real omega) {
         time_series retval;
-        const_iterator cur = quoteSeries.cbegin();
+        auto cur = quoteSeries.cbegin();
         Real u = cur->second;
         Real sigma2 = u*u;
         while (++cur != quoteSeries.end()) {
@@ -385,7 +382,7 @@ namespace QuantLib {
         }
         sigma2 = omega + alpha * u * u + beta * sigma2;
         --cur;
-        const_iterator prev = cur;
+        auto prev = cur;
         retval[cur->first + (cur->first - (--prev)->first) ] = std::sqrt(sigma2);
         return retval;
     }
@@ -418,7 +415,7 @@ namespace QuantLib {
         Array acf(maxLag+1);
         std::vector<Volatility> tmp(r2.size());
         std::transform (r2.begin(), r2.end(), tmp.begin(),
-                        subtract<Real>(mean_r2));
+                       [=](Real x) -> Real { return x - mean_r2; });
         autocovariances (tmp.begin(), tmp.end(), acf.begin(), maxLag);
         QL_REQUIRE (acf[0] > 0, "Data series is constant");
 
@@ -517,8 +514,8 @@ namespace QuantLib {
                const EndCriteria &endCriteria,
                const Array &initGuess, Real &alpha, Real &beta, Real &omega) {
         std::vector<Volatility> tmp(r2.size());
-        std::transform (r2.begin(), r2.end(), tmp.begin(),
-                        subtract<Real>(mean_r2));
+        std::transform(r2.begin(), r2.end(), tmp.begin(),
+                       [=](Real x) -> Real { return x - mean_r2; });
         return calibrate_r2(tmp, method, endCriteria, initGuess,
                             alpha, beta, omega);
     }
@@ -530,11 +527,11 @@ namespace QuantLib {
                const EndCriteria &endCriteria,
                const Array &initGuess, Real &alpha, Real &beta, Real &omega) {
         Garch11CostFunction cost(r2);
-        ext::shared_ptr<Problem> problem(
-                               new Problem(cost, constraints, initGuess));
-        // TODO: check return value from minimize()
-        /* EndCriteria::Type ret = */
-        method.minimize(*problem, endCriteria);
+        auto problem = ext::make_shared<Problem>(cost, constraints, initGuess);
+        EndCriteria::Type result = method.minimize(*problem, endCriteria);
+        QL_REQUIRE(EndCriteria::succeeded(result),
+                   "GARCH(1,1) calibration did not converge: optimizer "
+                   "stopped with end criterion " << result);
         const Array &optimum = problem->currentValue();
         alpha = optimum[1];
         beta = optimum[2];
@@ -550,11 +547,10 @@ namespace QuantLib {
                const EndCriteria &endCriteria,
                const Array &initGuess, Real &alpha, Real &beta, Real &omega) {
         std::vector<Volatility> tmp(r2.size());
-        std::transform (r2.begin(), r2.end(), tmp.begin(),
-                        subtract<Real>(mean_r2));
+        std::transform(r2.begin(), r2.end(), tmp.begin(),
+                       [=](Real x) -> Real { return x - mean_r2; });
         return calibrate_r2(tmp, method, constraints, endCriteria,
                             initGuess, alpha, beta, omega);
     }
 
 }
-

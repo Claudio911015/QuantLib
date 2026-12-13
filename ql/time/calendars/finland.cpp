@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -23,7 +23,7 @@ namespace QuantLib {
 
     Finland::Finland() {
         // all calendar instances share the same implementation instance
-        static ext::shared_ptr<Calendar::Impl> impl(new Finland::Impl);
+        static auto impl = ext::make_shared<Finland::Impl>();
         impl_ = impl;
     }
 
@@ -46,8 +46,8 @@ namespace QuantLib {
             || (dd == em+38)
             // Labour Day
             || (d == 1 && m == May)
-            // Midsummer Eve (Friday between June 18-24)
-            || (w == Friday && (d >= 18 && d <= 24) && m == June)
+            // Midsummer Eve (Friday between June 19-25)
+            || (w == Friday && (d >= 19 && d <= 25) && m == June)
             // Independence Day
             || (d == 6 && m == December)
             // Christmas Eve
@@ -56,7 +56,7 @@ namespace QuantLib {
             || (d == 25 && m == December)
             // Boxing Day
             || (d == 26 && m == December))
-            return false;
+            return false; // NOLINT(readability-simplify-boolean-expr)
         return true;
     }
 

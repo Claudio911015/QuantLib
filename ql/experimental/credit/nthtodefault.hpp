@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -73,19 +73,19 @@ namespace QuantLib {
         class results;
         class engine;
 
-        //! This product is 'digital'; the basket might be tranched but this is 
+        //! This product is 'digital'; the basket might be tranched but this is
         //  not relevant to it.
         NthToDefault(const ext::shared_ptr<Basket>& basket,
                 Size n,
                 Protection::Side side,
-                const Schedule& premiumSchedule,
+                Schedule premiumSchedule,
                 Rate upfrontRate,
                 Rate premiumRate,
                 const DayCounter& dayCounter,
                 Real nominal,
                 bool settlePremiumAccrual);
 
-        bool isExpired() const;
+        bool isExpired() const override;
 
         // inspectors
         Rate premium() const { return premiumRate_; }
@@ -105,11 +105,11 @@ namespace QuantLib {
         Real protectionLegNPV() const;
         Real errorEstimate() const;
 
-        void setupArguments(PricingEngine::arguments*) const;
-        void fetchResults(const PricingEngine::results*) const;
-      private:
+        void setupArguments(PricingEngine::arguments*) const override;
+        void fetchResults(const PricingEngine::results*) const override;
 
-        void setupExpired() const;
+      private:
+        void setupExpired() const override;
 
         ext::shared_ptr<Basket> basket_;
         Size n_;
@@ -135,13 +135,13 @@ namespace QuantLib {
 
     class NthToDefault::arguments : public virtual PricingEngine::arguments {
     public:
-        arguments() : side(Protection::Side(-1)),
+        arguments() : 
                       premiumRate(Null<Real>()),
                       upfrontRate(Null<Real>()) {}
-        void validate() const;
+        void validate() const override;
 
         ext::shared_ptr<Basket> basket;
-        Protection::Side side;
+        Protection::Side side = Protection::Side(-1);
         Leg premiumLeg;
 
         Size ntdOrder;
@@ -153,17 +153,17 @@ namespace QuantLib {
 
     class NthToDefault::results : public Instrument::results {
     public:
-        void reset();
-        Real premiumValue;
-        Real protectionValue;
-        Real upfrontPremiumValue;
-        Real fairPremium;
-        Real errorEstimate;
+      void reset() override;
+      Real premiumValue;
+      Real protectionValue;
+      Real upfrontPremiumValue;
+      Real fairPremium;
+      Real errorEstimate;
     };
 
     //! NTD base engine
-    class NthToDefault::engine : 
-        public GenericEngine<NthToDefault::arguments, 
+    class NthToDefault::engine :
+        public GenericEngine<NthToDefault::arguments,
                              NthToDefault::results> { };
 
 }

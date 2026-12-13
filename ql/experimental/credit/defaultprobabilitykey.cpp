@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -19,12 +19,13 @@
 */
 
 #include <ql/experimental/credit/defaultprobabilitykey.hpp>
-#if defined(QL_PATCH_MSVC)
+#ifdef QL_PATCH_MSVC
 #pragma warning(push)
 #pragma warning(disable:4181)
 #endif
 #include <algorithm>
 #include <set>
+#include <utility>
 
 namespace QuantLib {
 
@@ -55,18 +56,12 @@ namespace QuantLib {
         return true;
     }
 
-    DefaultProbKey::DefaultProbKey()
-        : eventTypes_(),
-          obligationCurrency_(Currency()),
-          seniority_(NoSeniority) {}
+    DefaultProbKey::DefaultProbKey() = default;
 
-    DefaultProbKey::DefaultProbKey(
-        const std::vector<ext::shared_ptr<DefaultType> >& eventTypes,
-                   const Currency cur,
-                   Seniority sen)
-        : eventTypes_(eventTypes),
-          obligationCurrency_(cur),
-          seniority_(sen) {
+    DefaultProbKey::DefaultProbKey(std::vector<ext::shared_ptr<DefaultType> > eventTypes,
+                                   Currency cur,
+                                   Seniority sen)
+    : eventTypes_(std::move(eventTypes)), obligationCurrency_(std::move(cur)), seniority_(sen) {
         std::set<AtomicDefault::Type> buffer;
         Size numEvents = eventTypes_.size();
         for(Size i=0; i< numEvents; i++)
@@ -96,3 +91,7 @@ namespace QuantLib {
     }
 
 }
+
+#ifdef QL_PATCH_MSVC
+#pragma warning(pop)
+#endif

@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -21,39 +21,32 @@
 #define quantlib_longstaff_schwartz_multi_path_pricer_hpp
 
 #include <ql/termstructures/yieldtermstructure.hpp>
-#include <ql/math/functional.hpp>
 #include <ql/methods/montecarlo/pathpricer.hpp>
 #include <ql/methods/montecarlo/multipath.hpp>
 #include <ql/methods/montecarlo/lsmbasissystem.hpp>
 #include <ql/experimental/mcbasket/pathpayoff.hpp>
-#include <ql/functional.hpp>
+#include <functional>
+#include <memory>
 
 namespace QuantLib {
 
-    //! Longstaff-Schwarz path pricer for early exercise options
-    /*! References:
-
-        Francis Longstaff, Eduardo Schwartz, 2001. Valuing American Options
-        by Simulation: A Simple Least-Squares Approach, The Review of
-        Financial Studies, Volume 14, No. 1, 113-147
-
-        \ingroup mcarlo
-
-        \test the correctness of the returned value is tested by
-              reproducing results available in web/literature
+    /*! \deprecated Use LongstaffSchwartzPathPricer instead.
+                    Deprecated in version 1.45.
     */
-    class LongstaffSchwartzMultiPathPricer : public PathPricer<MultiPath> {
+    class [[deprecated("Use LongstaffSchwartzPathPricer instead")]] LongstaffSchwartzMultiPathPricer : public PathPricer<MultiPath> {
       public:
+        QL_DEPRECATED_DISABLE_WARNING
 
-        LongstaffSchwartzMultiPathPricer(
-            const ext::shared_ptr<PathPayoff>& ,
-            const std::vector<Size> &,
-            const std::vector<Handle<YieldTermStructure> > &,
-            const Array &,
-            Size ,
-            LsmBasisSystem::PolynomType );
+        LongstaffSchwartzMultiPathPricer(const ext::shared_ptr<PathPayoff>& payoff,
+                                         const std::vector<Size>& timePositions,
+                                         std::vector<Handle<YieldTermStructure> > forwardTermStructure,
+                                         Array discounts,
+                                         Size polynomialOrder,
+                                         LsmBasisSystem::PolynomialType polynomialType);
 
-        Real operator()(const MultiPath& multiPath) const;
+        QL_DEPRECATED_ENABLE_WARNING
+
+        Real operator()(const MultiPath& multiPath) const override;
         virtual void calibrate();
 
       protected:
@@ -69,19 +62,21 @@ namespace QuantLib {
 
         PathInfo transformPath(const MultiPath& path) const;
 
-        bool  calibrationPhase_;
+        bool calibrationPhase_ = true;
 
+        QL_DEPRECATED_DISABLE_WARNING
         const ext::shared_ptr<PathPayoff> payoff_;
+        QL_DEPRECATED_ENABLE_WARNING
 
-        boost::scoped_array<Array> coeff_;
-        boost::scoped_array<Real> lowerBounds_;
+        std::unique_ptr<Array[]> coeff_;
+        std::unique_ptr<Real[]> lowerBounds_;
 
         const std::vector<Size> timePositions_;
         const std::vector<Handle<YieldTermStructure> > forwardTermStructures_;
         const Array dF_;
 
         mutable std::vector<PathInfo> paths_;
-        const std::vector<ext::function<Real(Array)> > v_;
+        const std::vector<std::function<Real(Array)> > v_;
     };
 
 }

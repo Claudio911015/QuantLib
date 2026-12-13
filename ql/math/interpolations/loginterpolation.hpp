@@ -3,6 +3,7 @@
 /*
  Copyright (C) 2002, 2003, 2008, 2009 Ferdinando Ametrano
  Copyright (C) 2004, 2007, 2008 StatPro Italia srl
+ Copyright (C) 2026 Kyrylo Protsenko
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -11,7 +12,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -29,12 +30,12 @@
 #include <ql/math/interpolations/cubicinterpolation.hpp>
 #include <ql/math/interpolations/mixedinterpolation.hpp>
 #include <ql/utilities/dataformatters.hpp>
+#include <algorithm>
 
 namespace QuantLib {
 
     namespace detail {
-        template<class I1, class I2, class I> class LogInterpolationImpl;
-        template<class I1, class I2, class IN1, class IN2> class LogMixedInterpolationImpl;
+        template <class I1, class I2> class LogInterpolationImpl;
     }
 
     //! %log-linear interpolation between discrete points
@@ -47,11 +48,11 @@ namespace QuantLib {
         /*! \pre the \f$ x \f$ values must be sorted. */
         template <class I1, class I2>
         LogLinearInterpolation(const I1& xBegin, const I1& xEnd,
-                               const I2& yBegin) {
-            impl_ = ext::shared_ptr<Interpolation::Impl>(new
-                detail::LogInterpolationImpl<I1, I2, Linear>(xBegin, xEnd,
-                                                             yBegin));
-            impl_->update();
+                               const I2& yBegin, bool update = true) {
+            impl_ = ext::make_shared<detail::LogInterpolationImpl<I1, I2>>(
+                xBegin, xEnd, yBegin, Linear());
+            if (update)
+                impl_->update();
         }
     };
 
@@ -61,8 +62,8 @@ namespace QuantLib {
       public:
         template <class I1, class I2>
         Interpolation interpolate(const I1& xBegin, const I1& xEnd,
-                                  const I2& yBegin) const {
-            return LogLinearInterpolation(xBegin, xEnd, yBegin);
+                                  const I2& yBegin, bool update = true) const {
+            return LogLinearInterpolation(xBegin, xEnd, yBegin, update);
         }
         static const bool global = false;
         static const Size requiredPoints = 2;
@@ -81,14 +82,15 @@ namespace QuantLib {
                               CubicInterpolation::BoundaryCondition leftC,
                               Real leftConditionValue,
                               CubicInterpolation::BoundaryCondition rightC,
-                              Real rightConditionValue) {
-            impl_ = ext::shared_ptr<Interpolation::Impl>(new
-                detail::LogInterpolationImpl<I1, I2, Cubic>(
-                    xBegin, xEnd, yBegin,
-                    Cubic(da, monotonic,
-                          leftC, leftConditionValue,
-                          rightC, rightConditionValue)));
-            impl_->update();
+                              Real rightConditionValue,
+                              bool update = true) {
+            impl_ = ext::make_shared<detail::LogInterpolationImpl<I1, I2>>(
+                xBegin, xEnd, yBegin,
+                Cubic(da, monotonic,
+                      leftC, leftConditionValue,
+                      rightC, rightConditionValue));
+            if (update)
+                impl_->update();
         }
     };
 
@@ -96,24 +98,24 @@ namespace QuantLib {
     /*! \ingroup interpolations */
     class LogCubic {
       public:
-        LogCubic(CubicInterpolation::DerivativeApprox da,
-                  bool monotonic = true,
-                  CubicInterpolation::BoundaryCondition leftCondition
-                      = CubicInterpolation::SecondDerivative,
-                  Real leftConditionValue = 0.0,
-                  CubicInterpolation::BoundaryCondition rightCondition
-                      = CubicInterpolation::SecondDerivative,
-                  Real rightConditionValue = 0.0)
+        explicit LogCubic(CubicInterpolation::DerivativeApprox da,
+                          bool monotonic = true,
+                          CubicInterpolation::BoundaryCondition leftCondition
+                              = CubicInterpolation::SecondDerivative,
+                          Real leftConditionValue = 0.0,
+                          CubicInterpolation::BoundaryCondition rightCondition
+                              = CubicInterpolation::SecondDerivative,
+                          Real rightConditionValue = 0.0)
         : da_(da), monotonic_(monotonic),
           leftType_(leftCondition), rightType_(rightCondition),
           leftValue_(leftConditionValue), rightValue_(rightConditionValue) {}
         template <class I1, class I2>
         Interpolation interpolate(const I1& xBegin, const I1& xEnd,
-                                  const I2& yBegin) const {
+                                  const I2& yBegin, bool update = true) const {
             return LogCubicInterpolation(xBegin, xEnd, yBegin,
                                          da_, monotonic_,
                                          leftType_, leftValue_,
-                                         rightType_, rightValue_);
+                                         rightType_, rightValue_, update);
         }
         static const bool global = true;
         static const Size requiredPoints = 2;
@@ -125,6 +127,32 @@ namespace QuantLib {
     };
 
     // convenience classes
+
+    /*! \deprecated Use KrugerLog instead.
+                    Deprecated in version 1.42.
+    */
+    class [[deprecated("Use KrugerLog instead")]] DefaultLogCubic : public LogCubic {
+      public:
+        DefaultLogCubic()
+        : LogCubic(CubicInterpolation::Kruger) {}
+    };
+
+    class MonotonicLogCubic : public LogCubic {
+      public:
+        MonotonicLogCubic()
+        : LogCubic(CubicInterpolation::Spline, true,
+                   CubicInterpolation::SecondDerivative, 0.0,
+                   CubicInterpolation::SecondDerivative, 0.0) {}
+    };
+
+    class KrugerLog : public LogCubic {
+      public:
+        KrugerLog()
+        : LogCubic(CubicInterpolation::Kruger, false,
+                   CubicInterpolation::SecondDerivative, 0.0,
+                   CubicInterpolation::SecondDerivative, 0.0) {}
+    };
+
 
     class LogCubicNaturalSpline : public LogCubicInterpolation {
       public:
@@ -231,14 +259,15 @@ namespace QuantLib {
                                          CubicInterpolation::BoundaryCondition leftC,
                                          Real leftConditionValue,
                                          CubicInterpolation::BoundaryCondition rightC,
-                                         Real rightConditionValue) {
-            impl_ = ext::shared_ptr<Interpolation::Impl>(new
-                detail::LogInterpolationImpl<I1, I2, MixedLinearCubic>(
-                    xBegin, xEnd, yBegin,
-                    MixedLinearCubic(n, behavior, da, monotonic,
-                                     leftC, leftConditionValue,
-                                     rightC, rightConditionValue)));
-            impl_->update();
+                                         Real rightConditionValue,
+                                         bool update = true) {
+            impl_ = ext::make_shared<detail::LogInterpolationImpl<I1, I2>>(
+                xBegin, xEnd, yBegin,
+                MixedLinearCubic(n, behavior, da, monotonic,
+                                 leftC, leftConditionValue,
+                                 rightC, rightConditionValue));
+            if (update)
+                impl_->update();
         }
     };
 
@@ -261,12 +290,13 @@ namespace QuantLib {
           leftValue_(leftConditionValue), rightValue_(rightConditionValue) {}
         template <class I1, class I2>
         Interpolation interpolate(const I1& xBegin, const I1& xEnd,
-                                  const I2& yBegin) const {
+                                  const I2& yBegin, bool update = true) const {
             return LogMixedLinearCubicInterpolation(xBegin, xEnd, yBegin,
                                                     n_, behavior_,
                                                     da_, monotonic_,
                                                     leftType_, leftValue_,
-                                                    rightType_, rightValue_);
+                                                    rightType_, rightValue_,
+                                                    update);
         }
         static const bool global = true;
         static const Size requiredPoints = 3;
@@ -280,6 +310,42 @@ namespace QuantLib {
     };
 
     // convenience classes
+    
+    /*! \deprecated Use KrugerLogMixedLinearCubic instead.
+                    Deprecated in version 1.42.
+    */
+    class [[deprecated("Use KrugerLogMixedLinearCubic instead")]] DefaultLogMixedLinearCubic
+        : public LogMixedLinearCubic {
+      public:
+        explicit DefaultLogMixedLinearCubic(const Size n,
+                                            MixedInterpolation::Behavior behavior
+                                            = MixedInterpolation::ShareRanges)
+        : LogMixedLinearCubic(n, behavior,
+                              CubicInterpolation::Kruger) {}
+    };
+
+    class MonotonicLogMixedLinearCubic : public LogMixedLinearCubic {
+      public:
+        explicit MonotonicLogMixedLinearCubic(const Size n,
+                                              MixedInterpolation::Behavior behavior
+                                              = MixedInterpolation::ShareRanges)
+        : LogMixedLinearCubic(n, behavior,
+                              CubicInterpolation::Spline, true,
+                              CubicInterpolation::SecondDerivative, 0.0,
+                              CubicInterpolation::SecondDerivative, 0.0) {}
+    };
+
+    class KrugerLogMixedLinearCubic: public LogMixedLinearCubic {
+      public:
+        explicit KrugerLogMixedLinearCubic(const Size n,
+                                           MixedInterpolation::Behavior behavior
+                                           = MixedInterpolation::ShareRanges)
+        : LogMixedLinearCubic(n, behavior,
+                              CubicInterpolation::Kruger, false,
+                              CubicInterpolation::SecondDerivative, 0.0,
+                              CubicInterpolation::SecondDerivative, 0.0) {}
+    };
+
 
     class LogMixedLinearCubicNaturalSpline : public LogMixedLinearCubicInterpolation {
       public:
@@ -298,21 +364,21 @@ namespace QuantLib {
 
     namespace detail {
 
-        template <class I1, class I2, class Interpolator>
-        class LogInterpolationImpl
-            : public Interpolation::templateImpl<I1,I2> {
+        template <class I1, class I2>
+        class LogInterpolationImpl final
+            : public Interpolation::templateImpl<I1, I2> {
           public:
+            template <class Interpolator>
             LogInterpolationImpl(const I1& xBegin, const I1& xEnd,
                                  const I2& yBegin,
-                                 const Interpolator& factory = Interpolator())
-            : Interpolation::templateImpl<I1,I2>(xBegin, xEnd, yBegin,
-                                                 Interpolator::requiredPoints),
+                                 const Interpolator& factory)
+            : Interpolation::templateImpl<I1, I2>(xBegin, xEnd, yBegin,
+                                                  Interpolator::requiredPoints),
               logY_(xEnd-xBegin) {
-                interpolation_ = factory.interpolate(this->xBegin_,
-                                                     this->xEnd_,
-                                                     logY_.begin());
+                interpolation_ = detail::interpolateWithoutUpdate(
+                    factory, this->xBegin_, this->xEnd_, logY_.begin());
             }
-            void update() {
+            void update() override {
                 for (Size i=0; i<logY_.size(); ++i) {
                     QL_REQUIRE(this->yBegin_[i]>0.0,
                                "invalid value (" << this->yBegin_[i]
@@ -321,19 +387,58 @@ namespace QuantLib {
                 }
                 interpolation_.update();
             }
-            Real value(Real x) const {
-                return std::exp(interpolation_(x, true));
-            }
-            Real primitive(Real) const {
+            Real value(Real x) const override { return std::exp(interpolation_(x, true)); }
+            Real primitive(Real) const override {
                 QL_FAIL("LogInterpolation primitive not implemented");
             }
-            Real derivative(Real x) const {
+            Real derivative(Real x) const override {
                 return value(x)*interpolation_.derivative(x, true);
             }
-            Real secondDerivative(Real x) const {
+            Real secondDerivative(Real x) const override {
                 return derivative(x)*interpolation_.derivative(x, true) +
                             value(x)*interpolation_.secondDerivative(x, true);
             }
+            std::vector<std::pair<Size, Real>> nodeSensitivities(Real x) const override {
+                // f(x) = exp(g(x)) with g interpolating log(y)
+                // df/dy_j = f(x) * dg/d(log y_j) / y_j
+                auto sensitivities = interpolation_.nodeSensitivities(x, true);
+                if (sensitivities.empty())
+                    return sensitivities;
+                Real v = value(x);
+                for (auto& w : sensitivities)
+                    w.second *= v/this->yBegin_[w.first];
+                return sensitivities;
+            }
+            std::vector<std::pair<Size, Real>> derivativeNodeSensitivities(Real x) const override {
+                // f = exp(g), with g interpolating log(y), hence
+                // d(f')/d(y_j) = f/y_j * (g' w_j + w'_j).
+                auto valueSensitivities = interpolation_.nodeSensitivities(x, true);
+                auto slopeSensitivities =
+                    interpolation_.derivativeNodeSensitivities(x, true);
+                if (valueSensitivities.empty() || slopeSensitivities.empty())
+                    return {};
+
+                std::vector<std::pair<Size, Real>> sensitivities;
+                sensitivities.reserve(valueSensitivities.size() + slopeSensitivities.size());
+                Real slope = interpolation_.derivative(x, true);
+                for (const auto& [j, w] : valueSensitivities)
+                    sensitivities.emplace_back(j, slope*w);
+                for (const auto& [j, w] : slopeSensitivities) {
+                    auto found = std::find_if(
+                        sensitivities.begin(), sensitivities.end(),
+                        [j = j](const auto& entry) { return entry.first == j; });
+                    if (found == sensitivities.end())
+                        sensitivities.emplace_back(j, w);
+                    else
+                        found->second += w;
+                }
+
+                Real v = value(x);
+                for (auto& [j, w] : sensitivities)
+                    w *= v/this->yBegin_[j];
+                return sensitivities;
+            }
+
           private:
             std::vector<Real> logY_;
             Interpolation interpolation_;

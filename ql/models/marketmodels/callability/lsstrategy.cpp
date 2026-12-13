@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -18,26 +18,25 @@
 */
 
 #include <ql/models/marketmodels/callability/lsstrategy.hpp>
-#include <ql/models/marketmodels/discounter.hpp>
-#include <ql/models/marketmodels/utilities.hpp>
-#include <ql/models/marketmodels/evolutiondescription.hpp>
 #include <ql/models/marketmodels/curvestate.hpp>
-#include <ql/auto_ptr.hpp>
+#include <ql/models/marketmodels/discounter.hpp>
+#include <ql/models/marketmodels/evolutiondescription.hpp>
+#include <ql/models/marketmodels/utilities.hpp>
+#include <utility>
 
 namespace QuantLib {
 
-    typedef MarketModelMultiProduct::CashFlow CashFlow;
+    using CashFlow = MarketModelMultiProduct::CashFlow;
 
     LongstaffSchwartzExerciseStrategy::LongstaffSchwartzExerciseStrategy(
-                     const Clone<MarketModelBasisSystem>& basisSystem,
-                     const std::vector<std::vector<Real> >& basisCoefficients,
-                     const EvolutionDescription& evolution,
-                     const std::vector<Size>& numeraires,
-                     const Clone<MarketModelExerciseValue>& exercise,
-                     const Clone<MarketModelExerciseValue>& control)
-    : basisSystem_(basisSystem), basisCoefficients_(basisCoefficients),
-      exercise_(exercise), control_(control),
-      numeraires_(numeraires) {
+        Clone<MarketModelBasisSystem> basisSystem,
+        std::vector<std::vector<Real> > basisCoefficients,
+        const EvolutionDescription& evolution,
+        const std::vector<Size>& numeraires,
+        Clone<MarketModelExerciseValue> exercise,
+        Clone<MarketModelExerciseValue> control)
+    : basisSystem_(std::move(basisSystem)), basisCoefficients_(std::move(basisCoefficients)),
+      exercise_(std::move(exercise)), control_(std::move(control)), numeraires_(numeraires) {
 
         checkCompatibility(evolution, numeraires);
         relevantTimes_ = evolution.evolutionTimes();
@@ -68,18 +67,16 @@ namespace QuantLib {
             }
         }
 
-        std::vector<Time> rateTimes = evolution.rateTimes();
+        const std::vector<Time>& rateTimes = evolution.rateTimes();
         std::vector<Time> rebateTimes = exercise_->possibleCashFlowTimes();
         rebateDiscounters_.reserve(rebateTimes.size());
         for (i=0; i<rebateTimes.size(); ++i)
-            rebateDiscounters_.push_back(
-                         MarketModelDiscounter(rebateTimes[i], rateTimes));
+            rebateDiscounters_.emplace_back(rebateTimes[i], rateTimes);
 
         std::vector<Time> controlTimes = control_->possibleCashFlowTimes();
         controlDiscounters_.reserve(controlTimes.size());
         for (i=0; i<controlTimes.size(); ++i)
-            controlDiscounters_.push_back(
-                         MarketModelDiscounter(controlTimes[i], rateTimes));
+            controlDiscounters_.emplace_back(controlTimes[i], rateTimes);
 
         std::vector<Size> basisSizes = basisSystem_->numberOfFunctions();
         basisValues_.resize(basisSystem_->numberOfExercises());
@@ -157,10 +154,9 @@ namespace QuantLib {
         ++currentIndex_;
     }
 
-    QL_UNIQUE_OR_AUTO_PTR<ExerciseStrategy<CurveState> >
+    std::unique_ptr<ExerciseStrategy<CurveState>>
     LongstaffSchwartzExerciseStrategy::clone() const {
-        return QL_UNIQUE_OR_AUTO_PTR<ExerciseStrategy<CurveState> >(
-                                new LongstaffSchwartzExerciseStrategy(*this));
+        return std::make_unique<LongstaffSchwartzExerciseStrategy>(*this);
     }
 
 }

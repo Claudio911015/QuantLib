@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -23,9 +23,8 @@
 
 namespace QuantLib {
 
-    Disposable<std::vector<Real> >
-    factorReduction(Matrix mtrx,
-                    Size maxIters) {
+    std::vector<Real> factorReduction(Matrix mtrx,
+                                      Size maxIters) {
         static Real tolerance = 1.e-6;
 
         QL_REQUIRE(mtrx.rows() == mtrx.columns(),
@@ -33,7 +32,7 @@ namespace QuantLib {
 
         const Size n = mtrx.columns();
 
-        #if defined(QL_EXTRA_SAFETY_CHECKS)
+        #ifdef QL_EXTRA_SAFETY_CHECKS
         // check symmetry
         for (Size iRow=0; iRow<mtrx.rows(); iRow++)
             for (Size iCol=0; iCol<iRow; iCol++)
@@ -91,7 +90,7 @@ namespace QuantLib {
                    "convergence not reached after " <<
                    iteration << " iterations");
 
-        #if defined(QL_EXTRA_SAFETY_CHECKS)
+        #ifdef QL_EXTRA_SAFETY_CHECKS
         QL_REQUIRE(*std::max_element(previousCorrels.begin(),
                                      previousCorrels.end()) <=1 &&
                    *std::min_element(previousCorrels.begin(),

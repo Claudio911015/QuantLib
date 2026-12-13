@@ -16,11 +16,11 @@ pkgconfigdir = $(libdir)/pkgconfig
 nodist_pkgconfig_DATA = quantlib.pc
 
 EXTRA_DIST = \
-	ChangeLog.txt \
 	CMakeLists.txt \
 	Contributors.txt \
 	LICENSE.TXT \
 	News.md \
+	QuantLib.natvis \
 	QuantLib.props \
 	QuantLib.spec \
 	QuantLib.sln \
@@ -39,18 +39,13 @@ check-examples:
 benchmark:
 	$(MAKE) -C test-suite benchmark
 
-.PHONY: docs docs-online docs-dist docs-clean
+.PHONY: docs
 docs:
-	$(MAKE) -C Docs docs-all
-html-local:
-	$(MAKE) -C Docs docs-html
-docs-dist:
-	$(MAKE) -C Docs docs-dist
-docs-clean:
-	$(MAKE) -C Docs docs-clean
+	$(MAKE) -C Docs docs
 
 dist-hook:
 	mkdir -p $(distdir)/build
 	mkdir -p $(distdir)/cmake
-	cp -p $(srcdir)/cmake/quantlib.cmake $(distdir)/cmake
-
+	cp -p $(srcdir)/cmake/GenerateHeaders.cmake $(distdir)/cmake
+	cp -p $(srcdir)/cmake/Platform.cmake $(distdir)/cmake
+	cp -p $(srcdir)/cmake/QuantLibConfig.cmake.in $(distdir)/cmake

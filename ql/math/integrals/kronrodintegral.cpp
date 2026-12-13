@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -215,6 +215,11 @@ namespace QuantLib {
         0.037361073762679023410321241766599
         } ;
 
+     void GaussKronrodNonAdaptive::setRelativeAccuracy(Real relativeAccuracy) { 
+        relativeAccuracy_ = relativeAccuracy;
+    }
+ 
+ 
     Real GaussKronrodNonAdaptive::relativeAccuracy() const {
         return relativeAccuracy_;
     }
@@ -226,7 +231,7 @@ namespace QuantLib {
       relativeAccuracy_(relativeAccuracy) {}
 
     Real
-    GaussKronrodNonAdaptive::integrate(const ext::function<Real (Real)>& f,
+    GaussKronrodNonAdaptive::integrate(const std::function<Real (Real)>& f,
                                        Real a,
                                        Real b) const {
         Real result;
@@ -346,10 +351,14 @@ namespace QuantLib {
     }
 
     Real
-    GaussKronrodAdaptive::integrate(const ext::function<Real (Real)>& f,
+    GaussKronrodAdaptive::integrate(const std::function<Real (Real)>& f,
                                     Real a,
                                     Real b) const {
-        return integrateRecursively(f, a, b, absoluteAccuracy());
+        // the error estimate is the sum of those of the accepted intervals
+        Real error = 0.0;
+        const Real result = integrateRecursively(f, a, b, absoluteAccuracy(), error);
+        setAbsoluteError(error);
+        return result;
     }
 
     // weights for 7-point Gauss-Legendre integration
@@ -379,10 +388,15 @@ namespace QuantLib {
                                  0.991455371120813 };
 
     Real GaussKronrodAdaptive::integrateRecursively(
-                                    const ext::function<Real (Real)>& f,
+                                    const std::function<Real (Real)>& f,
                                     Real a,
                                     Real b,
-                                    Real tolerance) const {
+                                    Real tolerance,
+                                    Real& error,
+                                    Size depth) const {
+
+            QL_REQUIRE(numberOfEvaluations() + 15 <= maxEvaluations(),
+                       "maximum number of function evaluations exceeded");
 
             Real halflength = (b - a) / 2;
             Real center = (a + b) / 2;
@@ -422,21 +436,30 @@ namespace QuantLib {
             // if error is larger than tolerance then split the interval
             // in two and integrate recursively
             if (std::fabs(k15 - g7) < tolerance) {
+                error += std::fabs(k15 - g7);
                 return k15;
             } else {
                 QL_REQUIRE(numberOfEvaluations()+30 <=
                            maxEvaluations(),
                            "maximum number of function evaluations "
                            "exceeded");
-                return integrateRecursively(f, a, center, tolerance/2)
-                    + integrateRecursively(f, center, b, tolerance/2);
+                QL_REQUIRE(a < center && center < b,
+                           "cannot reach required accuracy: "
+                           "interval subdivision no longer advances");
+                const Real halfTolerance = tolerance / 2;
+                QL_REQUIRE(halfTolerance > 0 && halfTolerance < tolerance,
+                           "cannot reach required accuracy: tolerance underflow");
+                // Bound stack use even when all midpoints and tolerances still advance.
+                QL_REQUIRE(depth < 256, "maximum subdivision depth exceeded");
+                return integrateRecursively(f, a, center, halfTolerance, error, depth + 1)
+                    + integrateRecursively(f, center, b, halfTolerance, error, depth + 1);
             }
         }
 
 
     GaussKronrodAdaptive::GaussKronrodAdaptive(Real absoluteAccuracy,
                                                Size maxEvaluations)
-    : Integrator(absoluteAccuracy, maxEvaluations) {
+    : Integrator(absoluteAccuracy, maxEvaluations == Null<Size>() ? 1000000 : maxEvaluations) {
         QL_REQUIRE(maxEvaluations >= 15,
                    "required maxEvaluations (" << maxEvaluations <<
                    ") not allowed. It must be >= 15");

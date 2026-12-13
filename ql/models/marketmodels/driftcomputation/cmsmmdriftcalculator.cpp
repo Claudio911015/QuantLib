@@ -2,7 +2,7 @@
 
 /*
  Copyright (C) 2007 Ferdinando Ametrano
- Copyright (C) 2007 François du Vignaud
+ Copyright (C) 2007 FranÃ§ois du Vignaud
  Copyright (C) 2007 Mark Joshi
 
 This file is part of QuantLib, a free-software/open-source library
@@ -12,7 +12,7 @@ QuantLib is free software: you can redistribute it and/or modify it
 under the terms of the QuantLib license.  You should have received a
 copy of the license along with this program; if not, please email
 <quantlib-dev@lists.sf.net>. The license is also available online at
-<http://quantlib.org/license.shtml>.
+<https://www.quantlib.org/license.shtml>.
 
 This program is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -61,7 +61,7 @@ namespace QuantLib {
             oneOverTaus_[i] = 1.0/taus[i];
 
         // Compute covariance matrix from pseudoroot
-        const Disposable<Matrix> pT = transpose(pseudo_);
+        Matrix pT = transpose(pseudo_);
         C_ = pseudo_*pT;
 
         // Compute lower and upper extrema for (non reduced) drift calculation
@@ -73,7 +73,7 @@ namespace QuantLib {
 
     void CMSMMDriftCalculator::compute(const CMSwapCurveState& cs,
                                        std::vector<Real>& drifts) const {
-        #if defined(QL_EXTRA_SAFETY_CHECKS)
+        #ifdef QL_EXTRA_SAFETY_CHECKS
         QL_REQUIRE(drifts.size()==cs.numberOfRates(),
                    "drifts.size() <> numberOfRates");
         #endif

@@ -10,17 +10,20 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "twoassetbarrieroption.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/experimental/exoticoptions/twoassetbarrieroption.hpp>
-#include <ql/experimental/exoticoptions/analytictwoassetbarrierengine.hpp>
+#include <ql/instruments/twoassetbarrieroption.hpp>
+#include <ql/instruments/vanillaoption.hpp>
+#include <ql/pricingengines/barrier/analytictwoassetbarrierengine.hpp>
+#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
+#include <ql/shared_ptr.hpp>
 #include <ql/time/calendars/target.hpp>
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/quotes/simplequote.hpp>
@@ -28,28 +31,28 @@
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
-namespace {
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
-    struct OptionData {
-        Barrier::Type barrierType;
-        Option::Type type;
-        Real barrier;
-        Real strike;
-        Real s1;       // spot
-        Rate q1;       // dividend
-        Volatility v1; // volatility
-        Real s2;
-        Rate q2;
-        Volatility v2;
-        Real correlation;
-        Rate r;        // risk-free rate
-        Real result;   // result
-    };
+BOOST_AUTO_TEST_SUITE(TwoAssetBarrierOptionTests)
 
-}
+struct OptionData {
+    Barrier::Type barrierType;
+    Option::Type type;
+    Real barrier;
+    Real strike;
+    Real s1;       // spot
+    Rate q1;       // dividend
+    Volatility v1; // volatility
+    Real s2;
+    Rate q2;
+    Volatility v2;
+    Real correlation;
+    Rate r;        // risk-free rate
+    Real result;   // result
+};
 
 
-void TwoAssetBarrierOptionTest::testHaugValues() {
+BOOST_AUTO_TEST_CASE(testHaugValues) {
 
     BOOST_TEST_MESSAGE("Testing two-asset barrier options against Haug's values...");
 
@@ -74,13 +77,13 @@ void TwoAssetBarrierOptionTest::testHaugValues() {
     ext::shared_ptr<Exercise> exercise(new EuropeanExercise(maturity));
 
     ext::shared_ptr<SimpleQuote> r(new SimpleQuote);
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, r, dc);
+    auto rTS = flatRate(today, r, dc);
 
     ext::shared_ptr<SimpleQuote> s1(new SimpleQuote);
     ext::shared_ptr<SimpleQuote> q1(new SimpleQuote);
-    ext::shared_ptr<YieldTermStructure> qTS1 = flatRate(today, q1, dc);
+    auto qTS1 = flatRate(today, q1, dc);
     ext::shared_ptr<SimpleQuote> vol1(new SimpleQuote);
-    ext::shared_ptr<BlackVolTermStructure> volTS1 = flatVol(today, vol1, dc);
+    auto volTS1 = flatVol(today, vol1, dc);
 
     ext::shared_ptr<BlackScholesMertonProcess> process1(
         new BlackScholesMertonProcess(Handle<Quote>(s1),
@@ -90,9 +93,9 @@ void TwoAssetBarrierOptionTest::testHaugValues() {
 
     ext::shared_ptr<SimpleQuote> s2(new SimpleQuote);
     ext::shared_ptr<SimpleQuote> q2(new SimpleQuote);
-    ext::shared_ptr<YieldTermStructure> qTS2 = flatRate(today, q2, dc);
+    auto qTS2 = flatRate(today, q2, dc);
     ext::shared_ptr<SimpleQuote> vol2(new SimpleQuote);
-    ext::shared_ptr<BlackVolTermStructure> volTS2 = flatVol(today, vol2, dc);
+    auto volTS2 = flatVol(today, vol2, dc);
 
     ext::shared_ptr<BlackScholesMertonProcess> process2(
         new BlackScholesMertonProcess(Handle<Quote>(s2),
@@ -106,31 +109,27 @@ void TwoAssetBarrierOptionTest::testHaugValues() {
                        new AnalyticTwoAssetBarrierEngine(process1, process2,
                                                          Handle<Quote>(rho)));
 
-    for (Size i=0; i<LENGTH(values); i++) {
+    for (auto& value : values) {
 
-        s1->setValue(values[i].s1);
-        q1->setValue(values[i].q1);
-        vol1->setValue(values[i].v1);
+        s1->setValue(value.s1);
+        q1->setValue(value.q1);
+        vol1->setValue(value.v1);
 
-        s2->setValue(values[i].s2);
-        q2->setValue(values[i].q2);
-        vol2->setValue(values[i].v2);
+        s2->setValue(value.s2);
+        q2->setValue(value.q2);
+        vol2->setValue(value.v2);
 
-        rho->setValue(values[i].correlation);
+        rho->setValue(value.correlation);
 
-        r->setValue(values[i].r);
+        r->setValue(value.r);
 
-        ext::shared_ptr<StrikedTypePayoff> payoff(
-                    new PlainVanillaPayoff(values[i].type, values[i].strike));
+        ext::shared_ptr<StrikedTypePayoff> payoff(new PlainVanillaPayoff(value.type, value.strike));
 
-        TwoAssetBarrierOption barrierOption(values[i].barrierType,
-                                            values[i].barrier,
-                                            payoff,
-                                            exercise);
+        TwoAssetBarrierOption barrierOption(value.barrierType, value.barrier, payoff, exercise);
         barrierOption.setPricingEngine(engine);
 
         Real calculated = barrierOption.NPV();
-        Real expected = values[i].result;
+        Real expected = value.result;
         Real error = std::fabs(calculated-expected);
         Real tolerance = 4.0e-3;
         if (error > tolerance) {
@@ -143,8 +142,75 @@ void TwoAssetBarrierOptionTest::testHaugValues() {
     }
 }
 
-test_suite* TwoAssetBarrierOptionTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Two-asset barrier option tests");
-    suite->add(QUANTLIB_TEST_CASE(&TwoAssetBarrierOptionTest::testHaugValues));
-    return suite;
+BOOST_AUTO_TEST_CASE(testInOutParityWithDividends) {
+
+    BOOST_TEST_MESSAGE("Testing two-asset barrier in-out parity with dividends...");
+
+    DayCounter dc = Actual360();
+    Date today = Date(15, January, 2026);
+    Settings::instance().evaluationDate() = today;
+    ext::shared_ptr<Exercise> exercise(new EuropeanExercise(today + 365));
+
+    auto s1 = ext::make_shared<SimpleQuote>(100.0);
+    ext::shared_ptr<SimpleQuote> q1(new SimpleQuote);
+    auto s2 = ext::make_shared<SimpleQuote>(100.0);
+    ext::shared_ptr<SimpleQuote> rho(new SimpleQuote);
+    auto rTS = flatRate(today, 0.05, dc);
+
+    auto process1 = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(s1), Handle<YieldTermStructure>(flatRate(today, q1, dc)),
+        Handle<YieldTermStructure>(rTS), Handle<BlackVolTermStructure>(flatVol(today, 0.2, dc)));
+    auto process2 = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(s2), Handle<YieldTermStructure>(flatRate(today, 0.02, dc)),
+        Handle<YieldTermStructure>(rTS), Handle<BlackVolTermStructure>(flatVol(today, 0.3, dc)));
+
+    auto engine = ext::make_shared<AnalyticTwoAssetBarrierEngine>(process1, process2,
+                                                                  Handle<Quote>(rho));
+    auto europeanEngine = ext::make_shared<AnalyticEuropeanEngine>(process1);
+
+    struct {
+        Barrier::Type in, out;
+        Real barrier;
+    } barriers[] = {{Barrier::DownIn, Barrier::DownOut, 90.0},
+                    {Barrier::UpIn, Barrier::UpOut, 110.0}};
+
+    for (auto& b : barriers) {
+        for (auto type : {Option::Call, Option::Put}) {
+            for (Real strike : {90.0, 110.0}) {
+                for (Rate q : {0.0, 0.04}) {
+                    for (Real correlation : {-0.5, 0.5}) {
+                        q1->setValue(q);
+                        rho->setValue(correlation);
+                        auto payoff = ext::make_shared<PlainVanillaPayoff>(type, strike);
+
+                        TwoAssetBarrierOption knockIn(b.in, b.barrier, payoff, exercise);
+                        knockIn.setPricingEngine(engine);
+                        TwoAssetBarrierOption knockOut(b.out, b.barrier, payoff, exercise);
+                        knockOut.setPricingEngine(engine);
+                        VanillaOption vanilla(payoff, exercise);
+                        vanilla.setPricingEngine(europeanEngine);
+
+                        Real calculated = knockIn.NPV() + knockOut.NPV();
+                        Real expected = vanilla.NPV();
+                        Real tolerance = 1.0e-10;
+                        if (std::fabs(calculated - expected) > tolerance) {
+                            BOOST_ERROR("in-out parity violated"
+                                        << "\n    barrier type: " << b.in << "/" << b.out
+                                        << "\n    option type:  " << type
+                                        << "\n    strike:       " << strike
+                                        << "\n    dividend:     " << q
+                                        << "\n    correlation:  " << correlation
+                                        << "\n    knock-in:     " << knockIn.NPV()
+                                        << "\n    knock-out:    " << knockOut.NPV()
+                                        << "\n    vanilla:      " << expected);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

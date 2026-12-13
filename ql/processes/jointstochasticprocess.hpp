@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -31,48 +31,50 @@
 
 namespace QuantLib {
 
-    class JointStochasticProcess : public StochasticProcess {
+    /*! \deprecated For Heston-Hull-White models, see HybridHestonHullWhiteProcess;
+                    otherwise, implement a purpose-built StochasticProcess.
+                  Deprecated in version 1.45.
+    */
+    class [[deprecated("For Heston-Hull-White models, see HybridHestonHullWhiteProcess; "
+                       "otherwise, implement a purpose-built StochasticProcess")]]
+        JointStochasticProcess : public StochasticProcess {
       public:
-        JointStochasticProcess(
-            const std::vector<ext::shared_ptr<StochasticProcess> > & l,
-            Size factors = Null<Size>() );
+        JointStochasticProcess(std::vector<ext::shared_ptr<StochasticProcess> > l,
+                               Size factors = Null<Size>());
 
-        Size size() const;
-        Size factors() const;
+        Size size() const override;
+        Size factors() const override;
 
-        Disposable<Array> initialValues() const;
-        Disposable<Array> drift(Time t, const Array& x) const;
-        Disposable<Array> expectation(Time t0, const Array& x0, Time dt) const;
+        Array initialValues() const override;
+        Array drift(Time t, const Array& x) const override;
+        Array expectation(Time t0, const Array& x0, Time dt) const override;
 
-        Disposable<Matrix> diffusion(Time t, const Array& x) const;
-        Disposable<Matrix> covariance(Time t0, const Array& x0, Time dt) const;
-        Disposable<Matrix> stdDeviation(Time t0, const Array& x0,
-                                        Time dt) const;
+        Matrix diffusion(Time t, const Array& x) const override;
+        Matrix covariance(Time t0, const Array& x0, Time dt) const override;
+        Matrix stdDeviation(Time t0, const Array& x0, Time dt) const override;
 
-        Disposable<Array> apply(const Array& x0, const Array& dx) const;
-        Disposable<Array> evolve(Time t0, const Array& x0,
-                                 Time dt, const Array& dw) const;
+        Array apply(const Array& x0, const Array& dx) const override;
+        Array evolve(Time t0, const Array& x0, Time dt, const Array& dw) const override;
 
         virtual void preEvolve(Time t0, const Array& x0,
                                Time dt, const Array& dw) const = 0;
-        virtual Disposable<Array> postEvolve(Time t0, const Array& x0,
-                                             Time dt, const Array& dw,
-                                             const Array& y0) const = 0;
+        virtual Array postEvolve(Time t0, const Array& x0,
+                                 Time dt, const Array& dw,
+                                 const Array& y0) const = 0;
 
         virtual DiscountFactor numeraire(Time t, const Array& x) const = 0;
         virtual bool correlationIsStateDependent() const = 0;
-        virtual Disposable<Matrix> crossModelCorrelation(
-                                Time t0, const Array& x0) const = 0;
+        virtual Matrix crossModelCorrelation(Time t0, const Array& x0) const = 0;
 
         const std::vector<ext::shared_ptr<StochasticProcess> > &
                                                        constituents() const;
 
-        void update();
-        Time time(const Date& date) const;
+        void update() override;
+        Time time(const Date& date) const override;
 
       protected:
         std::vector<ext::shared_ptr<StochasticProcess> > l_;
-        Disposable<Array> slice(const Array& x, Size i) const;
+        Array slice(const Array& x, Size i) const;
 
       private:
         typedef
@@ -82,7 +84,7 @@ namespace QuantLib {
         typedef std::vector<ext::shared_ptr<StochasticProcess> >::iterator
             iterator;
 
-        Size size_, factors_, modelFactors_;
+        Size size_ = 0, factors_, modelFactors_ = 0;
         std::vector<Size> vsize_, vfactors_;
 
         struct CachingKey {
@@ -90,8 +92,8 @@ namespace QuantLib {
                 : t0_(t0), dt_(dt) {}
 
             bool operator<(const CachingKey& key) const {
-                return   t0_ < key.t0_ 
-                    || ( t0_ == key.t0_ && dt_ < key.dt_); 
+                return   t0_ < key.t0_
+                    || ( t0_ == key.t0_ && dt_ < key.dt_);
             }
             Time t0_;
             Time dt_;

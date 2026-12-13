@@ -10,37 +10,38 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
  */
 
-#include <ql/time/schedule.hpp>
-#include <ql/cashflows/fixedratecoupon.hpp>
-#include <ql/cashflows/cashflowvectors.hpp>
 #include <ql/cashflows/cashflows.hpp>
-#include <ql/cashflows/simplecashflow.hpp>
-#include <ql/cashflows/iborcoupon.hpp>
+#include <ql/cashflows/cashflowvectors.hpp>
 #include <ql/cashflows/couponpricer.hpp>
-#include <ql/indexes/inflationindex.hpp>
-#include <ql/termstructures/yieldtermstructure.hpp>
-
-#include <ql/instruments/bonds/cpibond.hpp>
 #include <ql/cashflows/cpicoupon.hpp>
+#include <ql/cashflows/fixedratecoupon.hpp>
+#include <ql/cashflows/iborcoupon.hpp>
+#include <ql/cashflows/simplecashflow.hpp>
+#include <ql/indexes/inflationindex.hpp>
+#include <ql/instruments/bonds/cpibond.hpp>
+#include <ql/termstructures/yieldtermstructure.hpp>
+#include <ql/time/schedule.hpp>
+#include <utility>
 
 
 namespace QuantLib {
 
+    QL_DEPRECATED_DISABLE_WARNING
+
     CPIBond::CPIBond(Natural settlementDays,
                      Real faceAmount,
-                     bool growthOnly,
                      Real baseCPI,
                      const Period& observationLag,
-                     const ext::shared_ptr<ZeroInflationIndex>& cpiIndex,
+                     ext::shared_ptr<ZeroInflationIndex> cpiIndex,
                      CPI::InterpolationType observationInterpolation,
-                     const Schedule& schedule,
+                     Schedule schedule,
                      const std::vector<Rate>& fixedRate,
                      const DayCounter& accrualDayCounter,
                      BusinessDayConvention paymentConvention,
@@ -50,22 +51,16 @@ namespace QuantLib {
                      const Calendar& exCouponCalendar,
                      const BusinessDayConvention exCouponConvention,
                      bool exCouponEndOfMonth)
-    : Bond(settlementDays, 
-           paymentCalendar==Calendar() ? schedule.calendar() : paymentCalendar,
+    : Bond(settlementDays,
+           paymentCalendar == Calendar() ? schedule.calendar() : paymentCalendar,
            issueDate),
-    frequency_(schedule.tenor().frequency()),
-    dayCounter_(accrualDayCounter),
-    growthOnly_(growthOnly),
-    baseCPI_(baseCPI),
-    observationLag_(observationLag),
-    cpiIndex_(cpiIndex),
-    observationInterpolation_(observationInterpolation)
-    {
+      frequency_(schedule.tenor().frequency()), dayCounter_(accrualDayCounter),
+       baseCPI_(baseCPI), observationLag_(observationLag),
+      cpiIndex_(std::move(cpiIndex)), observationInterpolation_(observationInterpolation) {
 
         maturityDate_ = schedule.endDate();
 
-        // a CPIleg know about zero legs and inclusion of base inflation notional
-        cashflows_ = CPILeg(schedule, cpiIndex_,
+        cashflows_ = CPILeg(std::move(schedule), cpiIndex_,
                             baseCPI_, observationLag_)
             .withNotionals(faceAmount)
             .withFixedRates(fixedRate)
@@ -91,5 +86,6 @@ namespace QuantLib {
         }
     }
 
-}
+    QL_DEPRECATED_ENABLE_WARNING
 
+}

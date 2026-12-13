@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -19,10 +19,11 @@
 */
 
 #include <ql/qldefines.hpp>
-#ifdef BOOST_MSVC
+#if !defined(BOOST_ALL_NO_LIB) && defined(BOOST_MSVC)
 #  include <ql/auto_link.hpp>
 #endif
 #include <ql/cashflows/fixedratecoupon.hpp>
+#include <ql/cashflows/iborcoupon.hpp>
 #include <ql/instruments/creditdefaultswap.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/pricingengines/credit/midpointcdsengine.hpp>
@@ -41,23 +42,15 @@
 #include <ql/time/daycounters/actual360.hpp>
 #include <ql/currencies/europe.hpp>
 #include <ql/quotes/simplequote.hpp>
-#include <boost/timer.hpp>
+
 #include <iostream>
 #include <iomanip>
 
 using namespace std;
 using namespace QuantLib;
 
-#if defined(QL_ENABLE_SESSIONS)
-namespace QuantLib {
-
-    Integer sessionId() { return 0; }
-}
-#endif
-
 void example01() {
 
-    boost::timer timer;
     std::cout << std::endl;
 
     /*********************
@@ -72,7 +65,7 @@ void example01() {
     Settings::instance().evaluationDate() = todaysDate;
 
     // dummy curve
-    ext::shared_ptr<Quote> flatRate(new SimpleQuote(0.01));
+    auto flatRate = ext::make_shared<SimpleQuote>(0.01);
     Handle<YieldTermStructure> tsCurve(
         ext::make_shared<FlatForward>(
             todaysDate, Handle<Quote>(flatRate), Actual365Fixed()));
@@ -86,6 +79,7 @@ void example01() {
     */
 
     // market
+    Natural settlementDays = 1;
     Real recovery_rate = 0.5;
     Real quoted_spreads[] = { 0.0150, 0.0150, 0.0150, 0.0150 };
     vector<Period> tenors;
@@ -93,33 +87,33 @@ void example01() {
     tenors.push_back(6 * Months);
     tenors.push_back(1 * Years);
     tenors.push_back(2 * Years);
+
+    Date settlementDate = calendar.advance(todaysDate, settlementDays, Days);
     vector<Date> maturities;
+    maturities.reserve(4);
     for (Size i = 0; i < 4; i++) {
         maturities.push_back(
-            calendar.adjust(todaysDate + tenors[i], Following));
+            calendar.adjust(settlementDate + tenors[i], Following));
     }
 
-    std::vector<ext::shared_ptr<DefaultProbabilityHelper> > instruments;
+    std::vector<ext::shared_ptr<DefaultProbabilityHelper>> instruments;
+    instruments.reserve(4);
     for (Size i = 0; i < 4; i++) {
-        instruments.push_back(ext::shared_ptr<DefaultProbabilityHelper>(
-            new SpreadCdsHelper(Handle<Quote>(ext::shared_ptr<Quote>(
-                                    new SimpleQuote(quoted_spreads[i]))),
-                                tenors[i], 0, calendar, Quarterly, Following,
+        instruments.push_back(ext::make_shared<SpreadCdsHelper>(
+                                makeQuoteHandle(quoted_spreads[i]),
+                                tenors[i], settlementDays, calendar, Quarterly, Following,
                                 DateGeneration::TwentiethIMM, Actual365Fixed(),
-                                recovery_rate, tsCurve)));
-
+                                recovery_rate, tsCurve));
     }
 
     // Bootstrap hazard rates
-    ext::shared_ptr<PiecewiseDefaultCurve<HazardRate, BackwardFlat> >
-    hazardRateStructure(new PiecewiseDefaultCurve<HazardRate, BackwardFlat>(
-        todaysDate, instruments, Actual365Fixed()));
-    vector<pair<Date, Real> > hr_curve_data = hazardRateStructure->nodes();
+    auto hazardRateStructure = ext::make_shared<PiecewiseDefaultCurve<HazardRate, BackwardFlat>>(
+        todaysDate, instruments, Actual365Fixed());
+    vector<pair<Date, Real>> hr_curve_data = hazardRateStructure->nodes();
 
     cout << "Calibrated hazard rate values: " << endl;
-    for (Size i = 0; i < hr_curve_data.size(); i++) {
-        cout << "hazard rate on " << hr_curve_data[i].first << " is "
-             << hr_curve_data[i].second << endl;
+    for (auto& i : hr_curve_data) {
+        cout << "hazard rate on " << i.first << " is " << i.second << endl;
     }
     cout << endl;
 
@@ -138,11 +132,10 @@ void example01() {
     // reprice instruments
     Real nominal = 1000000.0;
     Handle<DefaultProbabilityTermStructure> probability(hazardRateStructure);
-    ext::shared_ptr<PricingEngine> engine(
-        new MidPointCdsEngine(probability, recovery_rate, tsCurve));
+    auto engine = ext::make_shared<MidPointCdsEngine>(probability, recovery_rate, tsCurve);
 
     Schedule cdsSchedule = MakeSchedule()
-                               .from(todaysDate)
+                               .from(settlementDate)
                                .to(maturities[0])
                                .withFrequency(Quarterly)
                                .withCalendar(calendar)
@@ -152,7 +145,7 @@ void example01() {
                              cdsSchedule, Following, Actual365Fixed());
 
     cdsSchedule = MakeSchedule()
-                      .from(todaysDate)
+                      .from(settlementDate)
                       .to(maturities[1])
                       .withFrequency(Quarterly)
                       .withCalendar(calendar)
@@ -162,7 +155,7 @@ void example01() {
                              cdsSchedule, Following, Actual365Fixed());
 
     cdsSchedule = MakeSchedule()
-                      .from(todaysDate)
+                      .from(settlementDate)
                       .to(maturities[2])
                       .withFrequency(Quarterly)
                       .withCalendar(calendar)
@@ -172,7 +165,7 @@ void example01() {
                              cdsSchedule, Following, Actual365Fixed());
 
     cdsSchedule = MakeSchedule()
-                      .from(todaysDate)
+                      .from(settlementDate)
                       .to(maturities[3])
                       .withFrequency(Quarterly)
                       .withCalendar(calendar)
@@ -209,17 +202,6 @@ void example01() {
 
     cout << endl << endl;
 
-    Real seconds = timer.elapsed();
-    Integer hours = Integer(seconds / 3600);
-    seconds -= hours * 3600;
-    Integer minutes = Integer(seconds / 60);
-    seconds -= minutes * 60;
-    cout << "Run completed in ";
-    if (hours > 0)
-        cout << hours << " h ";
-    if (hours > 0 || minutes > 0)
-        cout << minutes << " m ";
-    cout << fixed << setprecision(0) << seconds << " s" << endl;
 }
 
 void example02() {
@@ -244,89 +226,77 @@ std::copy(cdsSchedule.begin(), cdsSchedule.end(),
 
     Settings::instance().evaluationDate() = evaluationDate;
 
+    IborCoupon::Settings::instance().createAtParCoupons();
+
     // set up ISDA IR curve helpers
 
-    ext::shared_ptr<DepositRateHelper> dp1m =
-        ext::make_shared<DepositRateHelper>(0.000060, 1 * Months, 2,
+    auto dp1m = ext::make_shared<DepositRateHelper>(0.000060, 1 * Months, 2,
                                               TARGET(), ModifiedFollowing,
                                               false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp2m =
-        ext::make_shared<DepositRateHelper>(0.000450, 2 * Months, 2,
+    auto dp2m = ext::make_shared<DepositRateHelper>(0.000450, 2 * Months, 2,
                                               TARGET(), ModifiedFollowing,
                                               false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp3m =
-        ext::make_shared<DepositRateHelper>(0.000810, 3 * Months, 2,
+    auto dp3m = ext::make_shared<DepositRateHelper>(0.000810, 3 * Months, 2,
                                               TARGET(), ModifiedFollowing,
                                               false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp6m =
-        ext::make_shared<DepositRateHelper>(0.001840, 6 * Months, 2,
+    auto dp6m = ext::make_shared<DepositRateHelper>(0.001840, 6 * Months, 2,
                                               TARGET(), ModifiedFollowing,
                                               false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp9m =
-        ext::make_shared<DepositRateHelper>(0.002560, 9 * Months, 2,
+    auto dp9m = ext::make_shared<DepositRateHelper>(0.002560, 9 * Months, 2,
                                               TARGET(), ModifiedFollowing,
                                               false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp12m =
-        ext::make_shared<DepositRateHelper>(0.003370, 12 * Months, 2,
+    auto dp12m = ext::make_shared<DepositRateHelper>(0.003370, 12 * Months, 2,
                                               TARGET(), ModifiedFollowing,
                                               false, Actual360());
 
     // intentionally we do not provide a fixing for the euribor index used for
     // bootstrapping in order to be compliant with the ISDA specification
 
-    ext::shared_ptr<IborIndex> euribor6m =
-        ext::make_shared<Euribor>(Euribor(6 * Months));
+    auto euribor6m = ext::make_shared<Euribor>(Euribor(6 * Months));
 
-// check if indexed coupon is defined (it should not to be 100% consistent with
-// the ISDA spec)
+    DayCounter thirty360 = Thirty360(Thirty360::BondBasis);
 
-#ifdef QL_USE_INDEXED_COUPON
-    std::cout << "Warning: QL_USED_INDEXED_COUPON is defined, which is not "
-              << "precisely consistent with the specification of the ISDA rate "
-              << "curve." << std::endl;
-#endif
-
-    ext::shared_ptr<SwapRateHelper> sw2y = ext::make_shared<SwapRateHelper>(
-        0.002230, 2 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw2y = ext::make_shared<SwapRateHelper>(
+        0.002230, 2 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw3y = ext::make_shared<SwapRateHelper>(
-        0.002760, 3 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw3y = ext::make_shared<SwapRateHelper>(
+        0.002760, 3 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw4y = ext::make_shared<SwapRateHelper>(
-        0.003530, 4 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw4y = ext::make_shared<SwapRateHelper>(
+        0.003530, 4 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw5y = ext::make_shared<SwapRateHelper>(
-        0.004520, 5 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw5y = ext::make_shared<SwapRateHelper>(
+        0.004520, 5 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw6y = ext::make_shared<SwapRateHelper>(
-        0.005720, 6 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw6y = ext::make_shared<SwapRateHelper>(
+        0.005720, 6 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw7y = ext::make_shared<SwapRateHelper>(
-        0.007050, 7 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw7y = ext::make_shared<SwapRateHelper>(
+        0.007050, 7 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw8y = ext::make_shared<SwapRateHelper>(
-        0.008420, 8 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw8y = ext::make_shared<SwapRateHelper>(
+        0.008420, 8 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw9y = ext::make_shared<SwapRateHelper>(
-        0.009720, 9 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw9y = ext::make_shared<SwapRateHelper>(
+        0.009720, 9 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw10y = ext::make_shared<SwapRateHelper>(
-        0.010900, 10 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw10y = ext::make_shared<SwapRateHelper>(
+        0.010900, 10 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw12y = ext::make_shared<SwapRateHelper>(
-        0.012870, 12 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw12y = ext::make_shared<SwapRateHelper>(
+        0.012870, 12 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw15y = ext::make_shared<SwapRateHelper>(
-        0.014970, 15 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw15y = ext::make_shared<SwapRateHelper>(
+        0.014970, 15 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw20y = ext::make_shared<SwapRateHelper>(
-        0.017000, 20 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw20y = ext::make_shared<SwapRateHelper>(
+        0.017000, 20 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw30y = ext::make_shared<SwapRateHelper>(
-        0.018210, 30 * Years, TARGET(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw30y = ext::make_shared<SwapRateHelper>(
+        0.018210, 30 * Years, TARGET(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
 
-    std::vector<ext::shared_ptr<RateHelper> > isdaRateHelper;
+    std::vector<ext::shared_ptr<RateHelper>> isdaRateHelper;
 
     isdaRateHelper.push_back(dp1m);
     isdaRateHelper.push_back(dp2m);
@@ -349,39 +319,37 @@ std::copy(cdsSchedule.begin(), cdsSchedule.end(),
     isdaRateHelper.push_back(sw30y);
 
     Handle<YieldTermStructure> rateTs(
-        ext::make_shared<PiecewiseYieldCurve<Discount, LogLinear> >(
+        ext::make_shared<PiecewiseYieldCurve<Discount, LogLinear>>(
             0, WeekendsOnly(), isdaRateHelper, Actual365Fixed()));
     rateTs->enableExtrapolation();
 
     // output rate curve
     std::cout << "ISDA rate curve: " << std::endl;
-    for(Size i=0;i<isdaRateHelper.size(); i++) {
-        Date d = isdaRateHelper[i]->latestDate();
+    for (auto& i : isdaRateHelper) {
+        Date d = i->latestDate();
         std::cout << d << "\t" << setprecision(6) <<
             rateTs->zeroRate(d,Actual365Fixed(),Continuous).rate() << "\t" <<
             rateTs->discount(d) << std::endl;
     }
 
     // build reference credit curve (flat)
-    ext::shared_ptr<DefaultProbabilityTermStructure> defaultTs0 =
-        ext::make_shared<FlatHazardRate>(0, WeekendsOnly(), 0.016739207493630,Actual365Fixed());
+    auto defaultTs0 = ext::make_shared<FlatHazardRate>(0, WeekendsOnly(), 0.016739207493630, Actual365Fixed());
 
     // reference CDS
     Schedule sched( Date(22,September,2014), Date(20,December,2019), 3*Months,
             WeekendsOnly(), Following, Unadjusted, DateGeneration::CDS, false, Date(), Date() );
-    ext::shared_ptr<CreditDefaultSwap> trade =
-        ext::shared_ptr<CreditDefaultSwap>(
-            new CreditDefaultSwap(Protection::Buyer, 100000000.0, 0.01, sched,
+    auto trade = ext::make_shared<CreditDefaultSwap>(
+            Protection::Buyer, 100000000.0, 0.01, sched,
                                   Following, Actual360(), true, true,
                                   Date(22,October,2014), ext::shared_ptr<Claim>(),
-                                  Actual360(true), true));
+                                  Actual360(true), true);
 
-    ext::shared_ptr<FixedRateCoupon> cp = ext::dynamic_pointer_cast<FixedRateCoupon>(trade->coupons()[0]);
+    auto cp = ext::dynamic_pointer_cast<FixedRateCoupon>(trade->coupons()[0]);
     std::cout << "first period = " << cp->accrualStartDate() << " to " << cp->accrualEndDate() <<
         " accrued amount = " << cp->accruedAmount(Date(24,October,2014)) << std::endl;
 
     // price with isda engine
-    ext::shared_ptr<IsdaCdsEngine> engine = ext::make_shared<IsdaCdsEngine>(
+    auto engine = ext::make_shared<IsdaCdsEngine>(
             Handle<DefaultProbabilityTermStructure>(defaultTs0), 0.4, rateTs,
             false, IsdaCdsEngine::Taylor, IsdaCdsEngine::NoBias, IsdaCdsEngine::Piecewise);
 
@@ -391,22 +359,22 @@ std::copy(cdsSchedule.begin(), cdsSchedule.end(),
 
 
     // build credit curve with one cds
-    std::vector<ext::shared_ptr<DefaultProbabilityHelper> > isdaCdsHelper;
+    std::vector<ext::shared_ptr<DefaultProbabilityHelper>> isdaCdsHelper;
 
-    ext::shared_ptr<CdsHelper> cds5y(new SpreadCdsHelper(
+    auto cds5y = ext::make_shared<SpreadCdsHelper>(
         0.00672658551, 4 * Years + 6 * Months, 1, WeekendsOnly(), Quarterly,
         Following, DateGeneration::CDS, Actual360(), 0.4, rateTs, true, true,
-        Date(), Actual360(true), true, CreditDefaultSwap::ISDA));
+        Date(), Actual360(true), true, CreditDefaultSwap::ISDA);
 
     isdaCdsHelper.push_back(cds5y);
 
     Handle<DefaultProbabilityTermStructure> defaultTs(ext::make_shared<
-        PiecewiseDefaultCurve<SurvivalProbability, LogLinear> >(
+        PiecewiseDefaultCurve<SurvivalProbability, LogLinear>>(
         0, WeekendsOnly(), isdaCdsHelper, Actual365Fixed()));
 
     std::cout << "ISDA credit curve: " << std::endl;
-    for(Size i=0;i<isdaCdsHelper.size();i++) {
-        Date d = isdaCdsHelper[i]->latestDate();
+    for (auto& i : isdaCdsHelper) {
+        Date d = i->latestDate();
         Real pd = defaultTs->defaultProbability(d);
         Real t = defaultTs->timeFromReference(d);
         std::cout << d << ";" << pd << ";" << 1.0 - pd << ";" <<
@@ -414,18 +382,17 @@ std::copy(cdsSchedule.begin(), cdsSchedule.end(),
     }
 
 
-
     // // set up sample CDS trade
 
-    // ext::shared_ptr<CreditDefaultSwap> trade =
+    // auto trade =
     //     MakeCreditDefaultSwap(5 * Years, 0.03);
 
     // // set up isda engine
 
-    // // ext::shared_ptr<IsdaCdsEngine> isdaPricer =
+    // // auto isdaPricer =
     // //     ext::make_shared<IsdaCdsEngine>(
     // //         isdaCdsHelper, 0.4, isdaRateHelper);
-    // ext::shared_ptr<IsdaCdsEngine> isdaPricer =
+    // auto isdaPricer =
     //     ext::make_shared<IsdaCdsEngine>(defaultTs,0.40,rateTs);
 
     // check the curves built by the engine
@@ -465,84 +432,84 @@ void example03() {
 
     Settings::instance().evaluationDate() = tradeDate;
 
-    ext::shared_ptr<DepositRateHelper> dp1m =
-        ext::make_shared<DepositRateHelper>(0.00445, 1 * Months, 2,
+    IborCoupon::Settings::instance().createAtParCoupons();
+
+    DayCounter actual360 = Actual360();
+    DayCounter thirty360 = Thirty360(Thirty360::BondBasis);
+
+    auto dp1m = ext::make_shared<DepositRateHelper>(0.00445, 1 * Months, 2,
                                               WeekendsOnly(), ModifiedFollowing,
-                                              false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp2m =
-        ext::make_shared<DepositRateHelper>(0.00949, 2 * Months, 2,
+                                              false, actual360);
+    auto dp2m = ext::make_shared<DepositRateHelper>(0.00949, 2 * Months, 2,
                                               WeekendsOnly(), ModifiedFollowing,
-                                              false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp3m =
-        ext::make_shared<DepositRateHelper>(0.01234, 3 * Months, 2,
+                                              false, actual360);
+    auto dp3m = ext::make_shared<DepositRateHelper>(0.01234, 3 * Months, 2,
                                               WeekendsOnly(), ModifiedFollowing,
-                                              false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp6m =
-        ext::make_shared<DepositRateHelper>(0.01776, 6 * Months, 2,
+                                              false, actual360);
+    auto dp6m = ext::make_shared<DepositRateHelper>(0.01776, 6 * Months, 2,
                                               WeekendsOnly(), ModifiedFollowing,
-                                              false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp9m =
-        ext::make_shared<DepositRateHelper>(0.01935, 9 * Months, 2,
+                                              false, actual360);
+    auto dp9m = ext::make_shared<DepositRateHelper>(0.01935, 9 * Months, 2,
                                               WeekendsOnly(), ModifiedFollowing,
-                                              false, Actual360());
-    ext::shared_ptr<DepositRateHelper> dp1y =
-        ext::make_shared<DepositRateHelper>(0.02084, 12 * Months, 2,
+                                              false, actual360);
+    auto dp1y = ext::make_shared<DepositRateHelper>(0.02084, 12 * Months, 2,
                                               WeekendsOnly(), ModifiedFollowing,
-                                              false, Actual360());
+                                              false, actual360);
 
     // this index is probably not important since we are not using
-    // QL_USE_INDEXED_COUPON - define it "isda compliant" anyway
-    ext::shared_ptr<IborIndex> euribor6m = ext::make_shared<IborIndex>(
+    // IborCoupon::Settings::instance().usingAtParCoupons() == false
+    // - define it "isda compliant" anyway
+    auto euribor6m = ext::make_shared<IborIndex>(
         "IsdaIbor", 6 * Months, 2, EURCurrency(), WeekendsOnly(),
-        ModifiedFollowing, false, Actual360());
+        ModifiedFollowing, false, actual360);
 
-    ext::shared_ptr<SwapRateHelper> sw2y = ext::make_shared<SwapRateHelper>(
-        0.01652, 2 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw2y = ext::make_shared<SwapRateHelper>(
+        0.01652, 2 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw3y = ext::make_shared<SwapRateHelper>(
-        0.02018, 3 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw3y = ext::make_shared<SwapRateHelper>(
+        0.02018, 3 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw4y = ext::make_shared<SwapRateHelper>(
-        0.02303, 4 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw4y = ext::make_shared<SwapRateHelper>(
+        0.02303, 4 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw5y = ext::make_shared<SwapRateHelper>(
-        0.02525, 5 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw5y = ext::make_shared<SwapRateHelper>(
+        0.02525, 5 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw6y = ext::make_shared<SwapRateHelper>(
-        0.02696, 6 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw6y = ext::make_shared<SwapRateHelper>(
+        0.02696, 6 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw7y = ext::make_shared<SwapRateHelper>(
-        0.02825, 7 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw7y = ext::make_shared<SwapRateHelper>(
+        0.02825, 7 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw8y = ext::make_shared<SwapRateHelper>(
-        0.02931, 8 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw8y = ext::make_shared<SwapRateHelper>(
+        0.02931, 8 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw9y = ext::make_shared<SwapRateHelper>(
-        0.03017, 9 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw9y = ext::make_shared<SwapRateHelper>(
+        0.03017, 9 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw10y = ext::make_shared<SwapRateHelper>(
-        0.03092, 10 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw10y = ext::make_shared<SwapRateHelper>(
+        0.03092, 10 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw11y = ext::make_shared<SwapRateHelper>(
-        0.03160, 11 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw11y = ext::make_shared<SwapRateHelper>(
+        0.03160, 11 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw12y = ext::make_shared<SwapRateHelper>(
-        0.03231, 12 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw12y = ext::make_shared<SwapRateHelper>(
+        0.03231, 12 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw15y = ext::make_shared<SwapRateHelper>(
-        0.03367, 15 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw15y = ext::make_shared<SwapRateHelper>(
+        0.03367, 15 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw20y = ext::make_shared<SwapRateHelper>(
-        0.03419, 20 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw20y = ext::make_shared<SwapRateHelper>(
+        0.03419, 20 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw25y = ext::make_shared<SwapRateHelper>(
-        0.03411, 25 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw25y = ext::make_shared<SwapRateHelper>(
+        0.03411, 25 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
-    ext::shared_ptr<SwapRateHelper> sw30y = ext::make_shared<SwapRateHelper>(
-        0.03412, 30 * Years, WeekendsOnly(), Annual, ModifiedFollowing, Thirty360(),
+    auto sw30y = ext::make_shared<SwapRateHelper>(
+        0.03412, 30 * Years, WeekendsOnly(), Annual, ModifiedFollowing, thirty360,
         euribor6m);
 
-    std::vector<ext::shared_ptr<RateHelper> > isdaYieldHelpers;
+    std::vector<ext::shared_ptr<RateHelper>> isdaYieldHelpers;
 
     isdaYieldHelpers.push_back(dp1m);
     isdaYieldHelpers.push_back(dp2m);
@@ -568,38 +535,38 @@ void example03() {
 
     // build yield curve
     Handle<YieldTermStructure> isdaYts = Handle<YieldTermStructure>(
-            ext::make_shared<PiecewiseYieldCurve<Discount, LogLinear> >(
+            ext::make_shared<PiecewiseYieldCurve<Discount, LogLinear>>(
                 0, WeekendsOnly(), isdaYieldHelpers, Actual365Fixed()));
     isdaYts->enableExtrapolation();
 
 
     CreditDefaultSwap::PricingModel model = CreditDefaultSwap::ISDA;
-    ext::shared_ptr<CdsHelper> cds6m(new SpreadCdsHelper(
+    auto cds6m = ext::make_shared<SpreadCdsHelper>(
         0.007927, 6 * Months, 1, WeekendsOnly(), Quarterly, Following,
         DateGeneration::CDS, Actual360(), 0.4, isdaYts, true, true, Date(),
-        Actual360(true), true, model));
-    ext::shared_ptr<CdsHelper> cds1y(new SpreadCdsHelper(
+        Actual360(true), true, model);
+    auto cds1y = ext::make_shared<SpreadCdsHelper>(
         0.007927, 1 * Years, 1, WeekendsOnly(), Quarterly, Following,
         DateGeneration::CDS, Actual360(), 0.4, isdaYts, true, true, Date(),
-        Actual360(true), true, model));
-    ext::shared_ptr<CdsHelper> cds3y(new SpreadCdsHelper(
+        Actual360(true), true, model);
+    auto cds3y = ext::make_shared<SpreadCdsHelper>(
         0.012239, 3 * Years, 1, WeekendsOnly(), Quarterly, Following,
         DateGeneration::CDS, Actual360(), 0.4, isdaYts, true, true, Date(),
-        Actual360(true), true, model));
-    ext::shared_ptr<CdsHelper> cds5y(new SpreadCdsHelper(
+        Actual360(true), true, model);
+    auto cds5y = ext::make_shared<SpreadCdsHelper>(
         0.016979, 5 * Years, 1, WeekendsOnly(), Quarterly, Following,
         DateGeneration::CDS, Actual360(), 0.4, isdaYts, true, true, Date(),
-        Actual360(true), true, model));
-    ext::shared_ptr<CdsHelper> cds7y(new SpreadCdsHelper(
+        Actual360(true), true, model);
+    auto cds7y = ext::make_shared<SpreadCdsHelper>(
         0.019271, 7 * Years, 1, WeekendsOnly(), Quarterly, Following,
         DateGeneration::CDS, Actual360(), 0.4, isdaYts, true, true, Date(),
-        Actual360(true), true, model));
-    ext::shared_ptr<CdsHelper> cds10y(new SpreadCdsHelper(
+        Actual360(true), true, model);
+    auto cds10y = ext::make_shared<SpreadCdsHelper>(
         0.020860, 10 * Years, 1, WeekendsOnly(), Quarterly, Following,
         DateGeneration::CDS, Actual360(), 0.4, isdaYts, true, true, Date(),
-        Actual360(true), true, model));
+        Actual360(true), true, model);
 
-    std::vector<ext::shared_ptr<DefaultProbabilityHelper> > isdaCdsHelpers;
+    std::vector<ext::shared_ptr<DefaultProbabilityHelper>> isdaCdsHelpers;
 
     isdaCdsHelpers.push_back(cds6m);
     isdaCdsHelpers.push_back(cds1y);
@@ -609,21 +576,19 @@ void example03() {
     isdaCdsHelpers.push_back(cds10y);
 
     // build credit curve
-    Handle<DefaultProbabilityTermStructure> isdaCts =
+    auto isdaCts =
     Handle<DefaultProbabilityTermStructure>(ext::make_shared<
-        PiecewiseDefaultCurve<SurvivalProbability, LogLinear> >(
+        PiecewiseDefaultCurve<SurvivalProbability, LogLinear>>(
             0, WeekendsOnly(), isdaCdsHelpers, Actual365Fixed()));
 
     // set up isda engine
-    ext::shared_ptr<IsdaCdsEngine> isdaPricer =
-        ext::make_shared<IsdaCdsEngine>(
-            isdaCts, 0.4, isdaYts);
+    auto isdaPricer = ext::make_shared<IsdaCdsEngine>(isdaCts, 0.4, isdaYts);
 
     // check the curves
     std::cout << "ISDA yield curve:" << std::endl;
     std::cout << "date;time;zeroyield" << std::endl;
-    for (Size i = 0; i < isdaYieldHelpers.size(); i++) {
-        Date d = isdaYieldHelpers[i]->latestDate();
+    for (auto& isdaYieldHelper : isdaYieldHelpers) {
+        Date d = isdaYieldHelper->latestDate();
         Real t = isdaYts->timeFromReference(d);
         std::cout << d << ";" << t << ";"
                   << isdaYts->zeroRate(d, Actual365Fixed(), Continuous).rate()
@@ -632,8 +597,8 @@ void example03() {
 
     std::cout << "ISDA credit curve:" << std::endl;
     std::cout << "date;time;survivalprob" << std::endl;
-    for (Size i = 0; i < isdaCdsHelpers.size(); i++) {
-        Date d = isdaCdsHelpers[i]->latestDate();
+    for (auto& isdaCdsHelper : isdaCdsHelpers) {
+        Date d = isdaCdsHelper->latestDate();
         Real t = isdaCts->timeFromReference(d);
         std::cout << d << ";" << t << ";" << isdaCts->survivalProbability(d)
                   << std::endl;
@@ -646,7 +611,7 @@ int main(int argc, char *argv[]) {
     try {
         Size example = 0;
         if (argc == 2)
-            example = std::atoi(argv[1]);
+            example = std::atoi(argv[1]);  // NOLINT(bugprone-unchecked-string-to-number-conversion)
 
         if (example == 0 || example == 1) {
             std::cout << "***** Running example #1 *****" << std::endl;

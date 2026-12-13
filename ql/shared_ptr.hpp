@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -26,7 +26,7 @@
 
 #include <ql/qldefines.hpp>
 
-#if defined(QL_USE_STD_SHARED_PTR)
+#ifdef QL_USE_STD_SHARED_PTR
 #include <memory>
 #else
 #include <boost/shared_ptr.hpp>
@@ -34,29 +34,27 @@
 #include <boost/enable_shared_from_this.hpp>
 #endif
 
-namespace QuantLib {
+namespace QuantLib::ext {
 
-    namespace ext {
-
-        #if defined(QL_USE_STD_SHARED_PTR)
-        using std::shared_ptr;
-        using std::weak_ptr;
-        using std::make_shared;
-        using std::static_pointer_cast;
-        using std::dynamic_pointer_cast;
-        using std::enable_shared_from_this;
+        #ifdef QL_USE_STD_SHARED_PTR
+        using std::shared_ptr;                   // NOLINT(misc-unused-using-decls)
+        using std::weak_ptr;                     // NOLINT(misc-unused-using-decls)
+        using std::make_shared;                  // NOLINT(misc-unused-using-decls)
+        using std::static_pointer_cast;          // NOLINT(misc-unused-using-decls)
+        using std::dynamic_pointer_cast;         // NOLINT(misc-unused-using-decls)
+        using std::enable_shared_from_this;      // NOLINT(misc-unused-using-decls)
+        using std::bad_weak_ptr;                 // NOLINT(misc-unused-using-decls)
         #else
-        using boost::shared_ptr;
-        using boost::weak_ptr;
-        using boost::make_shared;
-        using boost::static_pointer_cast;
-        using boost::dynamic_pointer_cast;
-        using boost::enable_shared_from_this;
+        using boost::shared_ptr;                 // NOLINT(misc-unused-using-decls)
+        using boost::weak_ptr;                   // NOLINT(misc-unused-using-decls)
+        using boost::make_shared;                // NOLINT(misc-unused-using-decls)
+        using boost::static_pointer_cast;        // NOLINT(misc-unused-using-decls)
+        using boost::dynamic_pointer_cast;       // NOLINT(misc-unused-using-decls)
+        using boost::enable_shared_from_this;    // NOLINT(misc-unused-using-decls)
+        using boost::bad_weak_ptr;               // NOLINT(misc-unused-using-decls)
         #endif
 
     }
-
-}
 
 
 #endif

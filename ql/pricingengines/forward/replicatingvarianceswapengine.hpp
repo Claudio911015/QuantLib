@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -25,10 +25,11 @@
 #ifndef quantlib_replicating_varianceswap_engine_hpp
 #define quantlib_replicating_varianceswap_engine_hpp
 
-#include <ql/instruments/varianceswap.hpp>
-#include <ql/instruments/europeanoption.hpp>
-#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/exercise.hpp>
+#include <ql/instruments/europeanoption.hpp>
+#include <ql/instruments/varianceswap.hpp>
+#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -45,22 +46,35 @@ namespace QuantLib {
         typedef std::vector<std::pair<
                    ext::shared_ptr<StrikedTypePayoff>, Real> > weights_type;
         // constructor
-        ReplicatingVarianceSwapEngine(
-             const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
-             Real dk = 5.0,
-             const std::vector<Real>& callStrikes = std::vector<Real>(),
-             const std::vector<Real>& putStrikes = std::vector<Real>());
-        void calculate() const;
+        ReplicatingVarianceSwapEngine(ext::shared_ptr<GeneralizedBlackScholesProcess> process,
+                                      Real dk = 5.0,
+                                      const std::vector<Real>& callStrikes = std::vector<Real>(),
+                                      const std::vector<Real>& putStrikes = std::vector<Real>());
+        void calculate() const override;
+
       protected:
         // helper methods
         void computeOptionWeights(const std::vector<Real>&,
-                                  const Option::Type,
+                                  Option::Type,
                                   weights_type& optionWeights) const;
-        Real computeLogPayoff(const Real, const Real) const;
+        Real computeLogPayoff(Real, Real) const;
         Real computeReplicatingPortfolio(
                                      const weights_type& optionWeights) const;
-        Rate riskFreeRate() const;
-        DiscountFactor riskFreeDiscount() const;
+        /*! \deprecated No longer used; retrieve explicitly from the curve if inheriting from this class.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("No longer used; retrieve explicitly from the curve if inheriting from this class.")]]
+        Rate riskFreeRate() const {
+            return process_->riskFreeRate()->zeroRate(residualTime(), Continuous,
+                                                      NoFrequency, true);
+        }
+        /*! \deprecated No longer used; retrieve explicitly from the curve if inheriting from this class.
+                        Deprecated in version 1.45.
+        */
+        [[deprecated("No longer used; retrieve explicitly from the curve if inheriting from this class.")]]
+        DiscountFactor riskFreeDiscount() const {
+            return process_->riskFreeRate()->discount(residualTime());
+        }
         Real underlying() const;
         Time residualTime() const;
       private:
@@ -73,12 +87,11 @@ namespace QuantLib {
     // inline definitions
 
     inline ReplicatingVarianceSwapEngine::ReplicatingVarianceSwapEngine(
-             const ext::shared_ptr<GeneralizedBlackScholesProcess>& process,
-             Real dk,
-             const std::vector<Real>& callStrikes,
-             const std::vector<Real>& putStrikes)
-    : process_(process), dk_(dk),
-      callStrikes_(callStrikes), putStrikes_(putStrikes) {
+        ext::shared_ptr<GeneralizedBlackScholesProcess> process,
+        Real dk,
+        const std::vector<Real>& callStrikes,
+        const std::vector<Real>& putStrikes)
+    : process_(std::move(process)), dk_(dk), callStrikes_(callStrikes), putStrikes_(putStrikes) {
 
         QL_REQUIRE(process_, "no process given");
         QL_REQUIRE(!callStrikes.empty() && !putStrikes.empty(),
@@ -107,7 +120,7 @@ namespace QuantLib {
             strikes.push_back(strikes.back() + dk_);
             break;
           case Option::Put:
-            std::sort(strikes.begin(), strikes.end(), std::greater<Real>());
+            std::sort(strikes.begin(), strikes.end(), std::greater<>());
             strikes.push_back(std::max(strikes.back() - dk_, 0.0));
             break;
           default:
@@ -115,8 +128,7 @@ namespace QuantLib {
         }
 
         // remove duplicate strikes
-        std::vector<Real>::iterator last =
-            std::unique(strikes.begin(), strikes.end());
+        auto last = std::unique(strikes.begin(), strikes.end());
         strikes.erase(last, strikes.end());
 
         // compute weights
@@ -126,20 +138,18 @@ namespace QuantLib {
 
 
 
-        for (std::vector<Real>::const_iterator k=strikes.begin();
+        for (auto k=strikes.begin();
              // added end-strike discarded
              k<strikes.end()-1;
              ++k) {
             slope = std::fabs((computeLogPayoff(*(k+1), f) -
                                computeLogPayoff(*k, f))/
                               (*(k+1) - *k));
-            ext::shared_ptr<StrikedTypePayoff> payoff(
-                                            new PlainVanillaPayoff(type, *k));
+            auto payoff = ext::make_shared<PlainVanillaPayoff>(type, *k);
             if ( k == strikes.begin() )
-                optionWeights.push_back(std::make_pair(payoff,slope));
+                optionWeights.emplace_back(payoff,slope);
             else
-                optionWeights.push_back(
-                                   std::make_pair(payoff, slope - prevSlope));
+                optionWeights.emplace_back(payoff, slope - prevSlope);
             prevSlope = slope;
         }
     }
@@ -157,14 +167,11 @@ namespace QuantLib {
     Real ReplicatingVarianceSwapEngine::computeReplicatingPortfolio(
                                     const weights_type& optionWeights) const {
 
-        ext::shared_ptr<Exercise> exercise(
-                               new EuropeanExercise(arguments_.maturityDate));
-        ext::shared_ptr<PricingEngine> optionEngine(
-                                        new AnalyticEuropeanEngine(process_));
+        auto exercise = ext::make_shared<EuropeanExercise>(arguments_.maturityDate);
+        auto optionEngine = ext::make_shared<AnalyticEuropeanEngine>(process_);
         Real optionsValue = 0.0;
 
-        for (weights_type::const_iterator i = optionWeights.begin();
-             i < optionWeights.end(); ++i) {
+        for (auto i = optionWeights.begin(); i < optionWeights.end(); ++i) {
             ext::shared_ptr<StrikedTypePayoff> payoff = i->first;
             EuropeanOption option(payoff, exercise);
             option.setPricingEngine(optionEngine);
@@ -172,12 +179,16 @@ namespace QuantLib {
             optionsValue += option.NPV() * weight;
         }
 
+        DiscountFactor riskFreeDiscount =
+            process_->riskFreeRate()->discount(arguments_.maturityDate);
+        DiscountFactor dividendDiscount =
+            process_->dividendYield()->discount(arguments_.maturityDate);
+        Real forward = underlying() * dividendDiscount / riskFreeDiscount;
         Real f = optionWeights.front().first->strike();
-        return 2.0 * riskFreeRate() -
-            2.0/residualTime() *
-            (((underlying()/riskFreeDiscount() - f)/f) +
-             std::log(f/underlying())) +
-            optionsValue/riskFreeDiscount();
+        return 2.0/residualTime() *
+            (std::log(dividendDiscount/riskFreeDiscount) -
+             ((forward - f)/f + std::log(f/underlying()))) +
+            optionsValue/riskFreeDiscount;
     }
 
 
@@ -216,18 +227,6 @@ namespace QuantLib {
 
     inline Time ReplicatingVarianceSwapEngine::residualTime() const {
         return process_->time(arguments_.maturityDate);
-    }
-
-
-    inline Rate ReplicatingVarianceSwapEngine::riskFreeRate() const {
-        return process_->riskFreeRate()->zeroRate(residualTime(), Continuous,
-                                                  NoFrequency, true);
-    }
-
-
-    inline
-    DiscountFactor ReplicatingVarianceSwapEngine::riskFreeDiscount() const {
-        return process_->riskFreeRate()->discount(residualTime());
     }
 
 }

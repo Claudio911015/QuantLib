@@ -10,7 +10,7 @@ QuantLib is free software: you can redistribute it and/or modify it
 under the terms of the QuantLib license.  You should have received a
 copy of the license along with this program; if not, please email
 <quantlib-dev@lists.sf.net>. The license is also available online at
-<http://quantlib.org/license.shtml>.
+<https://www.quantlib.org/license.shtml>.
 
 This program is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -39,17 +39,17 @@ namespace QuantLib {
         Size floatIdx = 0;
         while (
             (floatIdx + 1 < iborLeg.size()) &&
-            (refDate_ > (ext::dynamic_pointer_cast<Coupon>(iborLeg[floatIdx]))->accrualStartDate()))
+            (refDate_ > (coupon_cast(iborLeg[floatIdx]))->accrualStartDate()))
             ++floatIdx;
-        if (refDate_ <= (ext::dynamic_pointer_cast<Coupon>(iborLeg[floatIdx]))
+        if (refDate_ <= (coupon_cast(iborLeg[floatIdx]))
                             ->accrualStartDate()) { // otherwise there is no floating coupon left
             ext::shared_ptr<Coupon> firstFloatCoupon =
-                ext::dynamic_pointer_cast<Coupon>(iborLeg[floatIdx]);
+                coupon_cast(iborLeg[floatIdx]);
             floatLeg_.push_back(ext::shared_ptr<CashFlow>(new SimpleCashFlow(
                 firstFloatCoupon->nominal(), firstFloatCoupon->accrualStartDate())));
             // calculate spread payments
             for (Size k = floatIdx; k < iborLeg.size(); ++k) {
-                ext::shared_ptr<Coupon> coupon = ext::dynamic_pointer_cast<Coupon>(iborLeg[k]);
+                ext::shared_ptr<Coupon> coupon = coupon_cast(iborLeg[k]);
                 if (!coupon)
                     QL_FAIL("FloatingLeg CashFlow is no Coupon.");
                 Date startDate = coupon->accrualStartDate();
@@ -78,38 +78,38 @@ namespace QuantLib {
             } // for ...
               // finally, add the notional at the last date
             ext::shared_ptr<Coupon> lastFloatCoupon =
-                ext::dynamic_pointer_cast<Coupon>(iborLeg.back());
+                coupon_cast(iborLeg.back());
             floatLeg_.push_back(ext::shared_ptr<CashFlow>(new SimpleCashFlow(
                 -1.0 * lastFloatCoupon->nominal(), lastFloatCoupon->accrualEndDate())));
         } // if ...
         // assemble raw cash flow data...
         Actual365Fixed dc;
         // ... float times/weights
-        for (Size k = 0; k < floatLeg_.size(); ++k)
-            floatTimes_.push_back(dc.yearFraction(refDate_, floatLeg_[k]->date()));
-        for (Size k = 0; k < floatLeg_.size(); ++k)
-            floatWeights_.push_back(floatLeg_[k]->amount());
+        for (auto& k : floatLeg_)
+            floatTimes_.push_back(dc.yearFraction(refDate_, k->date()));
+        for (auto& k : floatLeg_)
+            floatWeights_.push_back(k->amount());
     }
 
-    SwapCashFlows::SwapCashFlows(const ext::shared_ptr<VanillaSwap>& swap,
+    SwapCashFlows::SwapCashFlows(const ext::shared_ptr<FixedVsFloatingSwap>& swap,
                                  const Handle<YieldTermStructure>& discountCurve,
                                  bool contTenorSpread)
     : IborLegCashFlows(swap->floatingLeg(), discountCurve, contTenorSpread) {
         // copy fixed leg coupons
         Leg fixedLeg = swap->fixedLeg();
-        for (Size k = 0; k < fixedLeg.size(); ++k) {
-            if (ext::dynamic_pointer_cast<Coupon>(fixedLeg[k])->accrualStartDate() >= refDate_)
-                fixedLeg_.push_back(fixedLeg[k]);
+        for (auto& k : fixedLeg) {
+            if (coupon_cast(k)->accrualStartDate() >= refDate_)
+                fixedLeg_.push_back(k);
         }
         Actual365Fixed dc;
         // ... fixed times/weights
-        for (Size k = 0; k < fixedLeg_.size(); ++k)
-            fixedTimes_.push_back(dc.yearFraction(refDate_, fixedLeg_[k]->date()));
-        for (Size k = 0; k < fixedLeg_.size(); ++k)
-            fixedWeights_.push_back(fixedLeg_[k]->amount());
-        for (Size k = 0; k < fixedLeg_.size(); ++k) {
-            ext::shared_ptr<Coupon> coupon = ext::dynamic_pointer_cast<Coupon>(fixedLeg_[k]);
-            if (coupon)
+        for (auto& k : fixedLeg_)
+            fixedTimes_.push_back(dc.yearFraction(refDate_, k->date()));
+        for (auto& k : fixedLeg_)
+            fixedWeights_.push_back(k->amount());
+        for (auto& k : fixedLeg_) {
+            ext::shared_ptr<Coupon> coupon = coupon_cast(k);
+            if (coupon != nullptr)
                 annuityWeights_.push_back(coupon->nominal() * coupon->accrualPeriod());
         }
     }
@@ -119,7 +119,7 @@ namespace QuantLib {
     SwaptionCashFlows::SwaptionCashFlows(const ext::shared_ptr<Swaption>& swaption,
                                          const Handle<YieldTermStructure>& discountCurve,
                                          bool contTenorSpread)
-    : SwapCashFlows(swaption->underlyingSwap(), discountCurve, contTenorSpread),
+    : SwapCashFlows(swaption->underlying(), discountCurve, contTenorSpread),
       swaption_(swaption) {
         // assemble raw cash flow data...
         Actual365Fixed dc;

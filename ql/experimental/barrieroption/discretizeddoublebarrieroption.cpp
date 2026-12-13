@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -27,7 +27,7 @@ namespace QuantLib {
                                          const StochasticProcess& process,
                                          const TimeGrid& grid)
     : arguments_(args), vanilla_(arguments_, process, grid)  {
-        QL_REQUIRE(args.exercise->dates().size(), "specify at least one stopping date");
+        QL_REQUIRE(!args.exercise->dates().empty(), "specify at least one stopping date");
 
         stoppingTimes_.resize(args.exercise->dates().size());
         for (Size i=0; i<stoppingTimes_.size(); ++i) {
@@ -61,8 +61,8 @@ namespace QuantLib {
         bool stoppingTime = false;         
         switch (arguments_.exercise->type()) {
           case Exercise::American:
-            if (now <= stoppingTimes_[1] &&
-                now >= stoppingTimes_[0])
+            if ((now <= stoppingTimes_[1] || isOnTime(stoppingTimes_[1])) &&
+                (now >= stoppingTimes_[0] || isOnTime(stoppingTimes_[0])))
                 stoppingTime = true;
             break;
           case Exercise::European:
@@ -70,12 +70,12 @@ namespace QuantLib {
                 stoppingTime = true;
             break;
           case Exercise::Bermudan:
-            for (Size i=0; i<stoppingTimes_.size(); i++) {
-                if (isOnTime(stoppingTimes_[i])) {
-                    stoppingTime = true;
-                    break;
-                }
-            }
+              for (Real i : stoppingTimes_) {
+                  if (isOnTime(i)) {
+                      stoppingTime = true;
+                      break;
+                  }
+              }
             break;
           default:
             QL_FAIL("invalid option type");
@@ -89,8 +89,9 @@ namespace QuantLib {
                          optvalues[j] = std::max(vanilla()[j],
                                       (*arguments_.payoff)(grid[j]));
                      }
-                     else
+                     else {
                          optvalues[j] = vanilla()[j]; 
+}
                   }
                   else if (grid[j] >= arguments_.barrier_hi) {
                      // knocked in up
@@ -98,11 +99,13 @@ namespace QuantLib {
                          optvalues[j] = std::max(vanilla()[j],
                                       (*arguments_.payoff)(grid[j]));
                      }
-                     else
+                     else {
                          optvalues[j] = vanilla()[j]; 
+}
                   }
-                  else if (endTime)
+                  else if (endTime) {
                       optvalues[j] = arguments_.rebate;
+}
                   break;
               case DoubleBarrier::KnockOut:
                   if (grid[j] <= arguments_.barrier_lo)
@@ -121,29 +124,33 @@ namespace QuantLib {
                          optvalues[j] = std::max(vanilla()[j],
                                       (*arguments_.payoff)(grid[j]));
                      }
-                     else
+                     else {
                          optvalues[j] = vanilla()[j];
+}
                   }
-                  else if (grid[j] >= arguments_.barrier_hi)
+                  else if (grid[j] >= arguments_.barrier_hi) {
                      optvalues[j] = arguments_.rebate; // knocked out hi
-                  else if (endTime)
+                  } else if (endTime) {
                       optvalues[j] = arguments_.rebate;
+}
                   break;
               case DoubleBarrier::KOKI:
                   // low barrier is KO, high is KI
-                  if (grid[j] <= arguments_.barrier_lo)
+                  if (grid[j] <= arguments_.barrier_lo) {
                       optvalues[j] = arguments_.rebate; // knocked out lo
-                  else if (grid[j] >= arguments_.barrier_hi) {
+                  } else if (grid[j] >= arguments_.barrier_hi) {
                      // knocked in up
                      if (stoppingTime) {
                          optvalues[j] = std::max(vanilla()[j],
                                       (*arguments_.payoff)(grid[j]));
                      }
-                     else
+                     else {
                          optvalues[j] = vanilla()[j];
+}
                   }
-                  else if (endTime)
+                  else if (endTime) {
                       optvalues[j] = arguments_.rebate;
+}
                   break;
               default:
                   QL_FAIL("invalid barrier type");

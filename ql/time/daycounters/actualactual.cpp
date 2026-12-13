@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -19,6 +19,7 @@
 
 #include <ql/time/daycounters/actualactual.hpp>
 #include <algorithm>
+#include <cmath>
 
 namespace QuantLib {
 
@@ -30,45 +31,61 @@ namespace QuantLib {
         Integer findCouponsPerYear(const T& impl,
                                    Date refStart, Date refEnd) {
             // This will only work for day counts longer than 15 days.
-            Integer months = Integer(0.5 + 12 * Real(impl.dayCount(refStart, refEnd))/365.0);
-            return (Integer)(0.5 + 12.0 / Real(months));
-        }
-
-        /* An ISMA day counter either needs a schedule or to have
-           been explicitly passed a reference period. This usage
-           leads to inaccurate year fractions.
-        */
-        template <class T>
-        Time yearFractionGuess(const T& impl,
-                               const Date& start, const Date& end) {
-            // asymptotically correct.
-            return Real(impl.dayCount(start, end)) / 365.0;
+            auto months = (Integer)std::lround(12 * Real(impl.dayCount(refStart, refEnd)) / 365.0);
+            return (Integer)std::lround(12.0 / Real(months));
         }
 
         std::vector<Date> getListOfPeriodDatesIncludingQuasiPayments(
                                                    const Schedule& schedule) {
             // Process the schedule into an array of dates.
             Date issueDate = schedule.date(0);
-            Date firstCoupon = schedule.date(1);
-            Date notionalCoupon =
-                schedule.calendar().advance(firstCoupon,
-                                            -schedule.tenor(),
-                                            schedule.businessDayConvention(),
-                                            schedule.endOfMonth());
-
             std::vector<Date> newDates = schedule.dates();
-            newDates[0] = notionalCoupon;
 
-            //long first coupon
-            if (notionalCoupon > issueDate) {
-                Date priorNotionalCoupon =
-                    schedule.calendar().advance(notionalCoupon,
-                                                -schedule.tenor(),
-                                                schedule.businessDayConvention(),
-                                                schedule.endOfMonth());
-                newDates.insert(newDates.begin(),
-                                priorNotionalCoupon); //insert as the first element?
+            if (!schedule.hasIsRegular() || !schedule.isRegular(1))
+            {
+                Date firstCoupon = schedule.date(1);
+
+                Date notionalFirstCoupon =
+                    schedule.calendar().advance(firstCoupon,
+                        -schedule.tenor(),
+                        schedule.businessDayConvention(),
+                        schedule.endOfMonth());
+
+                newDates[0] = notionalFirstCoupon;
+
+                //long first coupon
+                if (notionalFirstCoupon > issueDate) {
+                    Date priorNotionalCoupon =
+                        schedule.calendar().advance(notionalFirstCoupon,
+                                                    -schedule.tenor(),
+                                                    schedule.businessDayConvention(),
+                                                    schedule.endOfMonth());
+                    newDates.insert(newDates.begin(),
+                                    priorNotionalCoupon); //insert as the first element?
+                }
             }
+
+            if (!schedule.hasIsRegular() || !schedule.isRegular(schedule.size() - 1))
+            {
+                Date notionalLastCoupon =
+                    schedule.calendar().advance(schedule.date(schedule.size() - 2),
+                        schedule.tenor(),
+                        schedule.businessDayConvention(),
+                        schedule.endOfMonth());
+
+                newDates.back() = notionalLastCoupon;
+
+                if (notionalLastCoupon < schedule.endDate())
+                {
+                    Date nextNotionalCoupon =
+                        schedule.calendar().advance(notionalLastCoupon,
+                                                    schedule.tenor(),
+                                                    schedule.businessDayConvention(),
+                                                    schedule.endOfMonth());
+                    newDates.push_back(nextNotionalCoupon);
+                }
+            }
+
             return newDates;
         }
 
@@ -96,22 +113,21 @@ namespace QuantLib {
     }
 
     ext::shared_ptr<DayCounter::Impl>
-    ActualActual::implementation(ActualActual::Convention c,
-                                 const Schedule& schedule) {
+    ActualActual::implementation(ActualActual::Convention c, Schedule schedule) {
         switch (c) {
           case ISMA:
           case Bond:
             if (!schedule.empty())
-                return ext::shared_ptr<DayCounter::Impl>(new ISMA_Impl(schedule));
+                return ext::make_shared<ISMA_Impl>(std::move(schedule));
             else
-                return ext::shared_ptr<DayCounter::Impl>(new Old_ISMA_Impl);
+                return ext::make_shared<Old_ISMA_Impl>();
           case ISDA:
           case Historical:
           case Actual365:
-            return ext::shared_ptr<DayCounter::Impl>(new ISDA_Impl);
+            return ext::make_shared<ISDA_Impl>();
           case AFB:
           case Euro:
-            return ext::shared_ptr<DayCounter::Impl>(new AFB_Impl);
+            return ext::make_shared<AFB_Impl>();
           default:
             QL_FAIL("unknown act/act convention");
         }
@@ -130,6 +146,13 @@ namespace QuantLib {
 
         std::vector<Date> couponDates =
             getListOfPeriodDatesIncludingQuasiPayments(schedule_);
+
+        Date firstDate = *std::min_element(couponDates.begin(), couponDates.end());
+        Date lastDate = *std::max_element(couponDates.begin(), couponDates.end());
+
+        QL_REQUIRE(d1 >= firstDate && d2 <= lastDate, "Dates out of range of schedule: "
+                       << "date 1: " << d1 << ", date 2: " << d2 << ", first date: "
+                       << firstDate << ", last date: " << lastDate);
 
         Real yearFractionSum = 0.0;
         for (Size i = 0; i < couponDates.size() - 1; i++) {
@@ -171,8 +194,7 @@ namespace QuantLib {
                    << ", reference period end: " << refPeriodEnd);
 
         // estimate roughly the length in months of a period
-        Integer months =
-            Integer(0.5+12*Real(refPeriodEnd-refPeriodStart)/365);
+        auto months = (Integer)std::lround(12 * Real(refPeriodEnd - refPeriodStart) / 365);
 
         // for short periods...
         if (months == 0) {
@@ -262,7 +284,6 @@ namespace QuantLib {
              dib2 = (Date::isLeap(y2) ? 366.0 : 365.0);
 
         Time sum = y2 - y1 - 1;
-        // FLOATING_POINT_EXCEPTION
         sum += daysBetween(d1, Date(1,January,y1+1))/dib1;
         sum += daysBetween(Date(1,January,y2),d2)/dib2;
         return sum;

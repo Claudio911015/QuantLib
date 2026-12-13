@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -22,6 +22,7 @@
 
 #include <ql/stochasticprocess.hpp>
 #include <ql/experimental/credit/onefactoraffinesurvival.hpp>
+#include <ql/math/functional.hpp>
 #include <ql/termstructures/credit/probabilitytraits.hpp>
 #include <ql/termstructures/interpolatedcurve.hpp>
 #include <ql/termstructures/bootstraphelper.hpp>
@@ -60,74 +61,69 @@ namespace QuantLib {
     template <class Interpolator>
     class InterpolatedAffineHazardRateCurve
         : public OneFactorAffineSurvivalStructure,
-          protected InterpolatedCurve<Interpolator> {
+          protected InterpolatedCurve<Interpolator>,
+          public InterpolatedNodes {
       public:
         InterpolatedAffineHazardRateCurve(
             const std::vector<Date>& dates,
             const std::vector<Rate>& hazardRates,
             const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
+            const ext::shared_ptr<OneFactorAffineModel>& model,
             const Calendar& cal = Calendar(),
-            const std::vector<Handle<Quote> >& jumps 
-                = std::vector<Handle<Quote> >(),
+            const std::vector<Handle<Quote> >& jumps = std::vector<Handle<Quote> >(),
             const std::vector<Date>& jumpDates = std::vector<Date>(),
             const Interpolator& interpolator = Interpolator());
-        InterpolatedAffineHazardRateCurve(
-            const std::vector<Date>& dates,
-            const std::vector<Rate>& hazardRates,
-            const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-            const Calendar& calendar,
-            const Interpolator& interpolator);
-        InterpolatedAffineHazardRateCurve(
-            const std::vector<Date>& dates,
-            const std::vector<Rate>& hazardRates,
-            const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-            const Interpolator& interpolator);
+        InterpolatedAffineHazardRateCurve(const std::vector<Date>& dates,
+                                          const std::vector<Rate>& hazardRates,
+                                          const DayCounter& dayCounter,
+                                          const ext::shared_ptr<OneFactorAffineModel>& model,
+                                          const Calendar& calendar,
+                                          const Interpolator& interpolator);
+        InterpolatedAffineHazardRateCurve(const std::vector<Date>& dates,
+                                          const std::vector<Rate>& hazardRates,
+                                          const DayCounter& dayCounter,
+                                          const ext::shared_ptr<OneFactorAffineModel>& model,
+                                          const Interpolator& interpolator);
         //! \name TermStructure interface
         //@{
-        Date maxDate() const;
+        Date maxDate() const override;
         //@}
         //! \name other inspectors
         //@{
-        const std::vector<Time>& times() const;
-        const std::vector<Date>& dates() const;
-        const std::vector<Real>& data() const;
+        const std::vector<Time>& times() const override;
+        const std::vector<Date>& dates() const override;
+        const std::vector<Real>& data() const override;
         const std::vector<Rate>& hazardRates() const;
-        std::vector<std::pair<Date, Real> > nodes() const;
         //@}
       protected:
         InterpolatedAffineHazardRateCurve(
             const DayCounter&,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-            const std::vector<Handle<Quote> >& jumps 
-                = std::vector<Handle<Quote> >(),
+            const ext::shared_ptr<OneFactorAffineModel>& model,
+            const std::vector<Handle<Quote> >& jumps = std::vector<Handle<Quote> >(),
             const std::vector<Date>& jumpDates = std::vector<Date>(),
             const Interpolator& interpolator = Interpolator());
         InterpolatedAffineHazardRateCurve(
             const Date& referenceDate,
             const DayCounter&,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-            const std::vector<Handle<Quote> >& jumps 
-                = std::vector<Handle<Quote> >(),
+            const ext::shared_ptr<OneFactorAffineModel>& model,
+            const std::vector<Handle<Quote> >& jumps = std::vector<Handle<Quote> >(),
             const std::vector<Date>& jumpDates = std::vector<Date>(),
             const Interpolator& interpolator = Interpolator());
         InterpolatedAffineHazardRateCurve(
             Natural settlementDays,
             const Calendar&,
             const DayCounter&,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-            const std::vector<Handle<Quote> >& jumps 
-                = std::vector<Handle<Quote> >(),
+            const ext::shared_ptr<OneFactorAffineModel>& model,
+            const std::vector<Handle<Quote> >& jumps = std::vector<Handle<Quote> >(),
             const std::vector<Date>& jumpDates = std::vector<Date>(),
             const Interpolator& interpolator = Interpolator());
         //! \name DefaultProbabilityTermStructure implementation
         //@{
         //! Returns the deterministic hazard rate component.
-        Real hazardRateImpl(Time) const;
-        Probability survivalProbabilityImpl(Time) const;
-    public:
+        Real hazardRateImpl(Time) const override;
+        Probability survivalProbabilityImpl(Time) const override;
+
+      public:
         using DefaultProbabilityTermStructure::hazardRate;
     protected:
         /*! Probability of default conditional to the realization of a given
@@ -135,13 +131,14 @@ namespace QuantLib {
         thus to survival at that time).
         \f$ P_{surv}(\tau>tTarget|F_{tFwd}) \f$
         */
-        Probability conditionalSurvivalProbabilityImpl(Time tFwd, Time tTarget, 
-            Real yVal) const;
-        //@}
-    protected:
-        mutable std::vector<Date> dates_;
-      private:
-        void initialize();
+      Probability
+      conditionalSurvivalProbabilityImpl(Time tFwd, Time tTarget, Real yVal) const override;
+      //@}
+
+      mutable std::vector<Date> dates_;
+
+    private:
+      void initialize();
     };
 
 
@@ -269,15 +266,6 @@ namespace QuantLib {
         return this->data_;
     }
 
-    template <class T>
-    inline std::vector<std::pair<Date, Real> >
-    InterpolatedAffineHazardRateCurve<T>::nodes() const {
-        std::vector<std::pair<Date, Real> > results(dates_.size());
-        for (Size i=0; i<dates_.size(); ++i)
-            results[i] = std::make_pair(dates_[i], this->data_[i]);
-        return results;
-    }
-
     #ifndef __DOXYGEN__
 
     // template definitions
@@ -298,7 +286,7 @@ namespace QuantLib {
         Time t) const 
     {
         // the way x0 is defined:
-        Real initValHR = std::pow(model_->dynamics()->process()->x0(), 2);
+        Real initValHR = squared(model_->dynamics()->process()->x0());
 
         if (t == 0.0)
             return model_->discountBond(0., t, initValHR);
@@ -357,85 +345,76 @@ namespace QuantLib {
 
     template <class T>
     InterpolatedAffineHazardRateCurve<T>::InterpolatedAffineHazardRateCurve(
-                                    const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-                                    const std::vector<Handle<Quote> >& jumps,
-                                    const std::vector<Date>& jumpDates,
-                                    const T& interpolator)
-    : OneFactorAffineSurvivalStructure(model, dayCounter, jumps, jumpDates),
+        const DayCounter& dayCounter,
+        const ext::shared_ptr<OneFactorAffineModel>& model,
+        const std::vector<Handle<Quote> >& jumps,
+        const std::vector<Date>& jumpDates,
+        const T& interpolator)
+    : OneFactorAffineSurvivalStructure(model, dayCounter, jumps, jumpDates), InterpolatedCurve<T>(
+                                                                                 interpolator) {}
+
+    template <class T>
+    InterpolatedAffineHazardRateCurve<T>::InterpolatedAffineHazardRateCurve(
+        const Date& referenceDate,
+        const DayCounter& dayCounter,
+        const ext::shared_ptr<OneFactorAffineModel>& model,
+        const std::vector<Handle<Quote> >& jumps,
+        const std::vector<Date>& jumpDates,
+        const T& interpolator)
+    : OneFactorAffineSurvivalStructure(
+          model, referenceDate, Calendar(), dayCounter, jumps, jumpDates),
       InterpolatedCurve<T>(interpolator) {}
 
     template <class T>
     InterpolatedAffineHazardRateCurve<T>::InterpolatedAffineHazardRateCurve(
-                                    const Date& referenceDate,
-                                    const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-                                    const std::vector<Handle<Quote> >& jumps,
-                                    const std::vector<Date>& jumpDates,
-                                    const T& interpolator)
-    : OneFactorAffineSurvivalStructure(model, referenceDate, Calendar(), 
-        dayCounter, jumps, jumpDates),
+        Natural settlementDays,
+        const Calendar& calendar,
+        const DayCounter& dayCounter,
+        const ext::shared_ptr<OneFactorAffineModel>& model,
+        const std::vector<Handle<Quote> >& jumps,
+        const std::vector<Date>& jumpDates,
+        const T& interpolator)
+    : OneFactorAffineSurvivalStructure(
+          model, settlementDays, calendar, dayCounter, jumps, jumpDates),
       InterpolatedCurve<T>(interpolator) {}
 
     template <class T>
     InterpolatedAffineHazardRateCurve<T>::InterpolatedAffineHazardRateCurve(
-                                    Natural settlementDays,
-                                    const Calendar& calendar,
-                                    const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-                                    const std::vector<Handle<Quote> >& jumps,
-                                    const std::vector<Date>& jumpDates,
-                                    const T& interpolator)
-    : OneFactorAffineSurvivalStructure(model, settlementDays, calendar, 
-        dayCounter, jumps, jumpDates),
-      InterpolatedCurve<T>(interpolator) {}
-
-    template <class T>
-    InterpolatedAffineHazardRateCurve<T>::InterpolatedAffineHazardRateCurve(
-                                    const std::vector<Date>& dates,
-                                    const std::vector<Rate>& hazardRates,
-                                    const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-                                    const Calendar& calendar,
-                                    const std::vector<Handle<Quote> >& jumps,
-                                    const std::vector<Date>& jumpDates,
-                                    const T& interpolator)
-    : OneFactorAffineSurvivalStructure(model, dates.at(0), calendar, 
-        dayCounter, jumps, jumpDates),
-      InterpolatedCurve<T>(std::vector<Time>(), hazardRates, interpolator),
-      dates_(dates)
-    {
+        const std::vector<Date>& dates,
+        const std::vector<Rate>& hazardRates,
+        const DayCounter& dayCounter,
+        const ext::shared_ptr<OneFactorAffineModel>& model,
+        const Calendar& calendar,
+        const std::vector<Handle<Quote> >& jumps,
+        const std::vector<Date>& jumpDates,
+        const T& interpolator)
+    : OneFactorAffineSurvivalStructure(model, dates.at(0), calendar, dayCounter, jumps, jumpDates),
+      InterpolatedCurve<T>(std::vector<Time>(), hazardRates, interpolator), dates_(dates) {
         initialize();
     }
 
     template <class T>
     InterpolatedAffineHazardRateCurve<T>::InterpolatedAffineHazardRateCurve(
-            const std::vector<Date>& dates,
-            const std::vector<Rate>& hazardRates,
-            const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-            const Calendar& calendar,
-            const T& interpolator)
-    : OneFactorAffineSurvivalStructure(model, dates.at(0), calendar, 
-        dayCounter),
-      InterpolatedCurve<T>(std::vector<Time>(), hazardRates, interpolator),
-      dates_(dates)
-    {
+        const std::vector<Date>& dates,
+        const std::vector<Rate>& hazardRates,
+        const DayCounter& dayCounter,
+        const ext::shared_ptr<OneFactorAffineModel>& model,
+        const Calendar& calendar,
+        const T& interpolator)
+    : OneFactorAffineSurvivalStructure(model, dates.at(0), calendar, dayCounter),
+      InterpolatedCurve<T>(std::vector<Time>(), hazardRates, interpolator), dates_(dates) {
         initialize();
     }
 
     template <class T>
     InterpolatedAffineHazardRateCurve<T>::InterpolatedAffineHazardRateCurve(
-            const std::vector<Date>& dates,
-            const std::vector<Rate>& hazardRates,
-            const DayCounter& dayCounter,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-            const T& interpolator)
-    : OneFactorAffineSurvivalStructure(model, dates.at(0), Calendar(), 
-        dayCounter),
-      InterpolatedCurve<T>(std::vector<Time>(), hazardRates, interpolator),
-      dates_(dates)
-    {
+        const std::vector<Date>& dates,
+        const std::vector<Rate>& hazardRates,
+        const DayCounter& dayCounter,
+        const ext::shared_ptr<OneFactorAffineModel>& model,
+        const T& interpolator)
+    : OneFactorAffineSurvivalStructure(model, dates.at(0), Calendar(), dayCounter),
+      InterpolatedCurve<T>(std::vector<Time>(), hazardRates, interpolator), dates_(dates) {
         initialize();
     }
 
@@ -447,23 +426,8 @@ namespace QuantLib {
         QL_REQUIRE(this->data_.size() == dates_.size(),
                    "dates/data count mismatch");
 
-        this->times_.resize(dates_.size());
-        this->times_[0] = 0.0;
-        for (Size i=1; i<dates_.size(); ++i) {
-            QL_REQUIRE(dates_[i] > dates_[i-1],
-                       "invalid date (" << dates_[i] << ", vs "
-                       << dates_[i-1] << ")");
-            this->times_[i] = dayCounter().yearFraction(dates_[0], dates_[i]);
-            QL_REQUIRE(!close(this->times_[i], this->times_[i-1]),
-                       "two dates correspond to the same time "
-                       "under this curve's day count convention");
-        }
-
-        this->interpolation_ =
-            this->interpolator_.interpolate(this->times_.begin(),
-                                            this->times_.end(),
-                                            this->data_.begin());
-        this->interpolation_.update();
+        this->setupTimes(dates_, dates_[0], dayCounter());
+        this->setupInterpolation();
     }
 
     #endif

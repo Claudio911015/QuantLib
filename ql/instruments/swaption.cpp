@@ -15,19 +15,21 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/instruments/swaption.hpp>
-#include <ql/pricingengines/swaption/blackswaptionengine.hpp>
-#include <ql/math/solvers1d/newtonsafe.hpp>
-#include <ql/quotes/simplequote.hpp>
+#include <ql/any.hpp>
 #include <ql/exercise.hpp>
+#include <ql/instruments/swaption.hpp>
+#include <ql/math/solvers1d/newtonsafe.hpp>
+#include <ql/pricingengines/swaption/blackswaptionengine.hpp>
+#include <ql/quotes/simplequote.hpp>
 #include <ql/shared_ptr.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -36,7 +38,7 @@ namespace QuantLib {
         class ImpliedSwaptionVolHelper {
           public:
             ImpliedSwaptionVolHelper(const Swaption&,
-                                     const Handle<YieldTermStructure>& discountCurve,
+                                     Handle<YieldTermStructure> discountCurve,
                                      Real targetValue,
                                      Real displacement,
                                      VolatilityType type);
@@ -50,17 +52,17 @@ namespace QuantLib {
             const Instrument::results* results_;
         };
 
-        ImpliedSwaptionVolHelper::ImpliedSwaptionVolHelper(
-                              const Swaption& swaption,
-                              const Handle<YieldTermStructure>& discountCurve,
-                              Real targetValue,
-                              Real displacement,
-                              VolatilityType type)
-        : discountCurve_(discountCurve), targetValue_(targetValue) {
+        ImpliedSwaptionVolHelper::ImpliedSwaptionVolHelper(const Swaption& swaption,
+                                                           Handle<YieldTermStructure> discountCurve,
+                                                           Real targetValue,
+                                                           Real displacement,
+                                                           VolatilityType type)
+        : discountCurve_(std::move(discountCurve)), targetValue_(targetValue),
+          vol_(ext::make_shared<SimpleQuote>(-1.0)) {
 
-            // set an implausible value, so that calculation is forced
+            // vol_ is set an implausible value, so that calculation is forced
             // at first ImpliedSwaptionVolHelper::operator()(Volatility x) call
-            vol_ = ext::make_shared<SimpleQuote>(-1.0);
+
             Handle<Quote> h(vol_);
 
             switch (type) {
@@ -94,11 +96,10 @@ namespace QuantLib {
                 vol_->setValue(x);
                 engine_->calculate();
             }
-            std::map<std::string,boost::any>::const_iterator vega_ =
-                results_->additionalResults.find("vega");
+            auto vega_ = results_->additionalResults.find("vega");
             QL_REQUIRE(vega_ != results_->additionalResults.end(),
                        "vega not provided");
-            return boost::any_cast<Real>(vega_->second);
+            return std::any_cast<Real>(vega_->second);
         }
     }
 
@@ -129,14 +130,29 @@ namespace QuantLib {
         }
     }
 
-    Swaption::Swaption(const ext::shared_ptr<VanillaSwap>& swap,
+    Swaption::Swaption(ext::shared_ptr<FixedVsFloatingSwap> swap,
                        const ext::shared_ptr<Exercise>& exercise,
                        Settlement::Type delivery,
                        Settlement::Method settlementMethod)
-        : Option(ext::shared_ptr<Payoff>(), exercise), swap_(swap),
-          settlementType_(delivery), settlementMethod_(settlementMethod) {
+    : Option(ext::shared_ptr<Payoff>(), exercise), swap_(std::move(swap)),
+      settlementType_(delivery), settlementMethod_(settlementMethod) {
         registerWith(swap_);
-        registerWithObservables(swap_);
+        // When we ask for the NPV of an expired swaption, the
+        // swap is not recalculated and thus wouldn't forward
+        // later notifications according to the default behavior of
+        // LazyObject instances.  This means that even if the
+        // evaluation date changes so that the swaption is no longer
+        // expired, the instrument wouldn't be notified and thus it
+        // wouldn't recalculate.  To avoid this, we override the
+        // default behavior of the underlying swap.
+        swap_->alwaysForwardNotifications();
+
+        vanilla_ = ext::dynamic_pointer_cast<VanillaSwap>(swap_);
+    }
+
+    void Swaption::deepUpdate() {
+        swap_->deepUpdate();
+        update();
     }
 
     bool Swaption::isExpired() const {
@@ -146,11 +162,9 @@ namespace QuantLib {
     void Swaption::setupArguments(PricingEngine::arguments* args) const {
 
         swap_->setupArguments(args);
+        auto* arguments = dynamic_cast<Swaption::arguments*>(args);
 
-        Swaption::arguments* arguments =
-            dynamic_cast<Swaption::arguments*>(args);
-
-        QL_REQUIRE(arguments != 0, "wrong argument type");
+        QL_REQUIRE(arguments != nullptr, "wrong argument type");
 
         arguments->swap = swap_;
         arguments->settlementType = settlementType_;
@@ -159,27 +173,32 @@ namespace QuantLib {
     }
 
     void Swaption::arguments::validate() const {
-        VanillaSwap::arguments::validate();
-        QL_REQUIRE(swap, "vanilla swap not set");
+        FixedVsFloatingSwap::arguments::validate();
+        QL_REQUIRE(swap, "swap not set");
         QL_REQUIRE(exercise, "exercise not set");
-        Settlement::checkTypeAndMethodConsistency(settlementType,
-                                                  settlementMethod);
+        Settlement::checkTypeAndMethodConsistency(settlementType, settlementMethod);
     }
 
     Volatility Swaption::impliedVolatility(Real targetValue,
-                                           const Handle<YieldTermStructure>& d,
+                                           const Handle<YieldTermStructure>& discountCurve,
                                            Volatility guess,
                                            Real accuracy,
                                            Natural maxEvaluations,
                                            Volatility minVol,
                                            Volatility maxVol,
                                            VolatilityType type,
-                                           Real displacement) const {
-        //calculate();
-        QL_REQUIRE(!isExpired(), "instrument expired");
+                                           Real displacement,
+                                           PriceType priceType) const {
 
-        ImpliedSwaptionVolHelper f(*this, d, targetValue, displacement, type);
-        //Brent solver;
+        QL_REQUIRE(!isExpired(), "instrument expired");
+        QL_REQUIRE(exercise_->type() == Exercise::European, "not a European option");
+
+        if (priceType == Forward) {
+            // convert to spot
+            targetValue *= discountCurve->discount(exercise_->date(0));
+        }
+
+        ImpliedSwaptionVolHelper f(*this, discountCurve, targetValue, displacement, type);
         NewtonSafe solver;
         solver.setMaxEvaluations(maxEvaluations);
         return solver.solve(f, accuracy, guess, minVol, maxVol);

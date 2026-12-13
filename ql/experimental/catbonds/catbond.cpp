@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -25,7 +25,6 @@
 #include <ql/cashflows/iborcoupon.hpp>
 #include <ql/cashflows/couponpricer.hpp>
 #include <ql/cashflows/simplecashflow.hpp>
-#include <ql/time/daycounters/actualactual.hpp>
 
 using namespace std;
 
@@ -38,49 +37,46 @@ namespace QuantLib {
 
     void CatBond::setupArguments(PricingEngine::arguments* args) const {
 
-        CatBond::arguments* arguments =
-            dynamic_cast<CatBond::arguments*>(args);
-        QL_REQUIRE(arguments != 0, "wrong arguments type");
+        auto* arguments = dynamic_cast<CatBond::arguments*>(args);
+        QL_REQUIRE(arguments != nullptr, "wrong arguments type");
 
         Bond::setupArguments(args);
 
         arguments->notionalRisk = notionalRisk_;
         arguments->startDate = issueDate();
     }
-    
+
     void CatBond::fetchResults(const PricingEngine::results* r) const {
         Bond::fetchResults(r);
 
-        const CatBond::results* results =
-            dynamic_cast<const CatBond::results*>(r);
-        QL_ENSURE(results != 0, "wrong result type");
+        const auto* results = dynamic_cast<const CatBond::results*>(r);
+        QL_ENSURE(results != nullptr, "wrong result type");
 
         lossProbability_ = results->lossProbability;
         expectedLoss_ = results->expectedLoss;
         exhaustionProbability_ = results->exhaustionProbability;
     }
 
-    FloatingCatBond::FloatingCatBond(
-                           Natural settlementDays,
-                           Real faceAmount,
-                           const Schedule& schedule,
-                           const ext::shared_ptr<IborIndex>& iborIndex,
-                           const DayCounter& paymentDayCounter,
-                           ext::shared_ptr<NotionalRisk> notionalRisk,
-                           BusinessDayConvention paymentConvention,
-                           Natural fixingDays,
-                           const std::vector<Real>& gearings,
-                           const std::vector<Spread>& spreads,
-                           const std::vector<Rate>& caps,
-                           const std::vector<Rate>& floors,
-                           bool inArrears,
-                           Real redemption,
-                           const Date& issueDate)
-        : CatBond(settlementDays, schedule.calendar(), issueDate, notionalRisk) {
+    FloatingCatBond::FloatingCatBond(Natural settlementDays,
+                                     Real faceAmount,
+                                     Schedule schedule,
+                                     const ext::shared_ptr<IborIndex>& iborIndex,
+                                     const DayCounter& paymentDayCounter,
+                                     const ext::shared_ptr<NotionalRisk>& notionalRisk,
+                                     BusinessDayConvention paymentConvention,
+                                     Natural fixingDays,
+                                     const std::vector<Real>& gearings,
+                                     const std::vector<Spread>& spreads,
+                                     const std::vector<Rate>& caps,
+                                     const std::vector<Rate>& floors,
+                                     bool inArrears,
+                                     Real redemption,
+                                     const Date& issueDate)
+    : CatBond(settlementDays, schedule.calendar(), issueDate, notionalRisk) {
 
         maturityDate_ = schedule.endDate();
 
-        cashflows_ = IborLeg(schedule, iborIndex)
+        cashflows_ = IborLeg(std::move(schedule), iborIndex)
             .withNotionals(faceAmount)
             .withPaymentDayCounter(paymentDayCounter)
             .withPaymentAdjustment(paymentConvention)
@@ -97,31 +93,32 @@ namespace QuantLib {
         QL_ENSURE(redemptions_.size() == 1, "multiple redemptions created");
 
         registerWith(iborIndex);
+        for (const auto& cashflow : cashflows_)
+            registerWith(cashflow);
     }
 
-    FloatingCatBond::FloatingCatBond(
-                           Natural settlementDays,
-                           Real faceAmount,
-                           const Date& startDate,
-                           const Date& maturityDate,
-                           Frequency couponFrequency,
-                           const Calendar& calendar,
-                           const ext::shared_ptr<IborIndex>& iborIndex,
-                           const DayCounter& accrualDayCounter,
-                           ext::shared_ptr<NotionalRisk> notionalRisk,
-                           BusinessDayConvention accrualConvention,
-                           BusinessDayConvention paymentConvention,
-                           Natural fixingDays,
-                           const std::vector<Real>& gearings,
-                           const std::vector<Spread>& spreads,
-                           const std::vector<Rate>& caps,
-                           const std::vector<Rate>& floors,
-                           bool inArrears,
-                           Real redemption,
-                           const Date& issueDate,
-                           const Date& stubDate,
-                           DateGeneration::Rule rule,
-                           bool endOfMonth)
+    FloatingCatBond::FloatingCatBond(Natural settlementDays,
+                                     Real faceAmount,
+                                     const Date& startDate,
+                                     const Date& maturityDate,
+                                     Frequency couponFrequency,
+                                     const Calendar& calendar,
+                                     const ext::shared_ptr<IborIndex>& iborIndex,
+                                     const DayCounter& accrualDayCounter,
+                                     const ext::shared_ptr<NotionalRisk>& notionalRisk,
+                                     BusinessDayConvention accrualConvention,
+                                     BusinessDayConvention paymentConvention,
+                                     Natural fixingDays,
+                                     const std::vector<Real>& gearings,
+                                     const std::vector<Spread>& spreads,
+                                     const std::vector<Rate>& caps,
+                                     const std::vector<Rate>& floors,
+                                     bool inArrears,
+                                     Real redemption,
+                                     const Date& issueDate,
+                                     const Date& stubDate,
+                                     DateGeneration::Rule rule,
+                                     bool endOfMonth)
     : CatBond(settlementDays, calendar, issueDate, notionalRisk) {
 
         maturityDate_ = maturityDate;
@@ -138,8 +135,12 @@ namespace QuantLib {
             break;
           case DateGeneration::Zero:
           case DateGeneration::ThirdWednesday:
+          case DateGeneration::ThirdWednesdayInclusive:
           case DateGeneration::Twentieth:
           case DateGeneration::TwentiethIMM:
+          case DateGeneration::OldCDS:
+          case DateGeneration::CDS:
+          case DateGeneration::CDS2015:
             QL_FAIL("stub date (" << stubDate << ") not allowed with " <<
                     rule << " DateGeneration::Rule");
           default:
@@ -168,6 +169,8 @@ namespace QuantLib {
         QL_ENSURE(redemptions_.size() == 1, "multiple redemptions created");
 
         registerWith(iborIndex);
+        for (const auto& cashflow : cashflows_)
+            registerWith(cashflow);
     }
 
 }

@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -25,7 +25,6 @@
 #define quantlib_smile_section_utils_hpp
 
 #include <ql/termstructures/volatility/smilesection.hpp>
-#include <ql/utilities/disposable.hpp>
 #include <vector>
 
 namespace QuantLib {
@@ -36,21 +35,21 @@ namespace QuantLib {
         volatility smile sections */
     class SmileSectionUtils {
       public:
-        SmileSectionUtils(const SmileSection &section,
-                          const std::vector<Real> &moneynessGrid =
-                              std::vector<Real>(),
-                          const Real atm = Null<Real>(),
-                          const bool deleteArbitragePoints = false);
+        // TODO: Review whether this constructor should remain implicit.
+        SmileSectionUtils(const SmileSection& section,
+                          const std::vector<Real>& moneynessGrid = std::vector<Real>(),
+                          Real atm = Null<Real>(),
+                          bool deleteArbitragePoints = false);
 
-        const std::pair<Real, Real> arbitragefreeRegion() const;
-        const std::pair<Size, Size> arbitragefreeIndices() const;
+        std::pair<Real, Real> arbitragefreeRegion() const;
+        std::pair<Size, Size> arbitragefreeIndices() const;
         const std::vector<Real> &moneyGrid() const { return m_; }
         const std::vector<Real> &strikeGrid() const { return k_; }
         const std::vector<Real> &callPrices() const { return c_; }
         Real atmLevel() const { return f_; }
 
       private:
-        bool af(const Size i0, const Size i, const Size i1) const;
+        bool af(Size i0, Size i, Size i1) const;
         std::vector<Real> m_, c_, k_;
         Size leftIndex_, rightIndex_;
         Real f_;

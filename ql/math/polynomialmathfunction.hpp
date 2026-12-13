@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -32,9 +32,6 @@ namespace QuantLib {
     class PolynomialFunction {
 
       public:
-        typedef Time argument_type;
-        typedef Real result_type;
-
         PolynomialFunction(const std::vector<Real>& coeff);
 
         //! function value at time t: \f[ f(t) = \sum_{i=0}^n{c_i t^i} \f]

@@ -10,7 +10,7 @@ QuantLib is free software: you can redistribute it and/or modify it
 under the terms of the QuantLib license.  You should have received a
 copy of the license along with this program; if not, please email
 <quantlib-dev@lists.sf.net>. The license is also available online at
-<http://quantlib.org/license.shtml>.
+<https://www.quantlib.org/license.shtml>.
 
 This program is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -19,21 +19,23 @@ FOR A PARTICULAR PURPOSE.  See the license for more details.
 
 #include <ql/experimental/math/fireflyalgorithm.hpp>
 #include <ql/math/randomnumbers/sobolrsg.hpp>
-#include <boost/math/special_functions/fpclassify.hpp>
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
 
 namespace QuantLib {
-    FireflyAlgorithm::FireflyAlgorithm(Size M, 
-        ext::shared_ptr<Intensity> intensity,
-        ext::shared_ptr<RandomWalk> randomWalk,
-        Size Mde, Real mutation,
-        Real crossover, unsigned long seed):
-        mutation_(mutation), crossover_(crossover),
-        M_(M), Mde_(Mde), Mfa_(M_-Mde_), 
-        intensity_(intensity),
-        randomWalk_(randomWalk),
-        drawIndex_(base_generator_type(seed), uniform_integer(Mfa_, Mde > 0 ? M_-1 : M_)),
-        rng_(seed){
+    FireflyAlgorithm::FireflyAlgorithm(Size M,
+                                       ext::shared_ptr<Intensity> intensity,
+                                       ext::shared_ptr<RandomWalk> randomWalk,
+                                       Size Mde,
+                                       Real mutation,
+                                       Real crossover,
+                                       unsigned long seed)
+    : mutation_(mutation), crossover_(crossover), M_(M), Mde_(Mde), Mfa_(M_ - Mde_),
+      intensity_(std::move(intensity)), randomWalk_(std::move(randomWalk)),
+      generator_(seed), distribution_(Mfa_, Mde > 0 ? M_ - 1 : M_),
+      rng_(seed) {
         QL_REQUIRE(M_ >= Mde_,
             "Differential Evolution subpopulation cannot be larger than total population");
     }
@@ -46,7 +48,47 @@ namespace QuantLib {
         values_.reserve(M_);
         uX_ = P.constraint().upperBound(P.currentValue());
         lX_ = P.constraint().lowerBound(P.currentValue());
-        Array bounds = uX_ - lX_;
+        const Real maxBound = std::numeric_limits<Real>::max();
+        for (Size j = 0; j < N_; ++j) {
+            // Constraint::Impl's base-class default bounds (inherited by
+            // NoConstraint, and used as the one-sided default by e.g.
+            // PositiveConstraint's upper bound) are exactly
+            // +-numeric_limits<Real>::max(), used throughout this codebase
+            // as the "no bound provided" sentinel. That sentinel is itself
+            // a finite double, so neither isfinite(bound) nor
+            // isfinite(upper-lower) can detect it (max()-0.0 is also
+            // finite) -- the span only overflows to +inf in the symmetric
+            // +-max() case. Reject the sentinel value directly on either
+            // bound instead.
+            QL_REQUIRE(lX_[j] > -maxBound && uX_[j] < maxBound,
+                "FireflyAlgorithm needs finite bounds to initialize its "
+                "population, but dimension " << j << " has no bound "
+                "(" << lX_[j] << ", " << uX_[j] << ") -- the problem's "
+                "constraint (e.g. NoConstraint, or a one-sided constraint "
+                "like PositiveConstraint) does not provide one; use a "
+                "bounded constraint instead");
+        }
+        // The random walk's init (DistributionRandomWalk::init ->
+        // IsotropicRandomWalk::setDimension(dim, lb, ub)) rescales its step
+        // by the raw span (ub-lb)/max(ub-lb); both bounds individually
+        // finite doesn't stop their difference from overflowing (e.g.
+        // +-1e308), which makes that ratio inf/inf = NaN. Every random-walk
+        // step is then NaN for the whole run, which the firefly loop's own
+        // isnan guard silently rejects every time -- the firefly
+        // subpopulation never moves, with no error raised. Guard the span
+        // itself too, as ParticleSwarmOptimization does for its velocity
+        // init -- computed into its own Array first (rather than calling
+        // isfinite directly on the uX_[j]-lX_[j] subexpression) to match
+        // that precedent, since it's the only form QuantLib's isfinite
+        // overloads are already known to support consistently.
+        Array span = uX_ - lX_;
+        for (Size j = 0; j < N_; ++j) {
+            QL_REQUIRE(std::isfinite(span[j]),
+                "FireflyAlgorithm needs a finite upper-minus-lower bound to "
+                "initialize its random walk, but dimension " << j <<
+                " has bounds (" << lX_[j] << ", " << uX_[j] << ") whose "
+                "span overflows");
+        }
 
         //Random initialization is done by Sobol sequence
         SobolRsg sobol(N_);
@@ -54,16 +96,19 @@ namespace QuantLib {
         //Prepare containers
         for (Size i = 0; i < M_; i++) {
             const SobolRsg::sample_type::value_type &sample = sobol.nextSequence().value;
-            x_.push_back(Array(N_, 0.0));
-            xI_.push_back(Array(N_, 0.0));
-            xRW_.push_back(Array(N_, 0.0));
+            x_.emplace_back(N_, 0.0);
+            xI_.emplace_back(N_, 0.0);
+            xRW_.emplace_back(N_, 0.0);
             Array& x = x_.back();
             for (Size j = 0; j < N_; j++) {
-                //Assign X=lb+(ub-lb)*random
-                x[j] = lX_[j] + bounds[j] * sample[j];
+                //Assign X as a convex combination of lb and ub (rather than
+                //lb+(ub-lb)*random, which overflows when lb/ub are +-DBL_MAX,
+                //the default bounds for an unconstrained dimension)
+                Real r = sample[j];
+                x[j] = lX_[j]*(1.0-r) + uX_[j]*r;
             }
             //Evaluate point
-            values_.push_back(std::make_pair(P.value(x), i));
+            values_.emplace_back(P.value(x), i);
         }
 
         //init intensity & randomWalk
@@ -82,11 +127,11 @@ namespace QuantLib {
         
         startState(P, endCriteria);
 
-        bool isFA = Mfa_ > 0 ? true : false;
+        bool isFA = Mfa_ > 0;
         //Variables for DE
         Array z(N_, 0.0);
         Size indexR1, indexR2;
-        uniform_integer::param_type nParam(0, N_ - 1);
+        decltype(distribution_)::param_type nParam(0, N_ - 1);
 
         //Set best value & position
         Real bestValue = values_[0].first;
@@ -118,21 +163,21 @@ namespace QuantLib {
                 for (Size i = Mfa_; i < M_; i++) { 
                     if (!isFA) {
                         //Pure DE requires random index
-                        indexBest = drawIndex_();
+                        indexBest = distribution_(generator_);
                         xBest = x_[indexBest];
                     }
                     do { 
-                        indexR1 = drawIndex_(); 
+                        indexR1 = distribution_(generator_);
                     } while(indexR1 == indexBest);
                     do { 
-                        indexR2 = drawIndex_(); 
+                        indexR2 = distribution_(generator_);
                     } while(indexR2 == indexBest || indexR2 == indexR1);
                     
                     Size index = values_[i].second;
                     Array& x   = x_[index];
                     Array& xR1 = x_[indexR1];
                     Array& xR2 = x_[indexR2];
-					Size rIndex = drawIndex_(nParam);
+					Size rIndex = distribution_(generator_, nParam);
                     for (Size j = 0; j < N_; j++) {
                         if (j == rIndex || rng_.nextReal() <= crossover_) {
                             //Change x[j] according to crossover
@@ -191,7 +236,7 @@ namespace QuantLib {
                         }
                     }
                     Real val = P.value(z);
-                    if(!boost::math::isnan(val))
+                    if(!std::isnan(val))
 					{
 						//Accept new point
                         x = z;

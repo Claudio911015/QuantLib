@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -45,6 +45,10 @@ namespace QuantLib {
         return std::sqrt(w(x))*value(n, x);
     }
 
+    Real GaussianOrthogonalPolynomial::logW(Real x) const {
+        return std::log(w(x));
+    }
+
 
     GaussLaguerrePolynomial::GaussLaguerrePolynomial(Real s)
     : s_(s) {
@@ -67,6 +71,10 @@ namespace QuantLib {
         return std::pow(x, s_)*std::exp(-x);
     }
 
+    Real GaussLaguerrePolynomial::logW(Real x) const {
+        return s_*std::log(x) - x;
+    }
+
 
     GaussHermitePolynomial::GaussHermitePolynomial(Real mu)
     : mu_(mu) {
@@ -82,11 +90,15 @@ namespace QuantLib {
     }
 
     Real GaussHermitePolynomial::beta(Size i) const {
-        return (i%2)? i/2.0 + mu_ : i/2.0;
+        return (i % 2) != 0U ? Real(i / 2.0 + mu_) : Real(i / 2.0);
     }
 
     Real GaussHermitePolynomial::w(Real x) const {
         return std::pow(std::fabs(x), 2*mu_)*std::exp(-x*x);
+    }
+
+    Real GaussHermitePolynomial::logW(Real x) const {
+        return 2.0*mu_*std::log(std::fabs(x)) - x*x;
     }
 
     GaussJacobiPolynomial::GaussJacobiPolynomial(Real alpha, Real beta)
@@ -104,6 +116,13 @@ namespace QuantLib {
     }
 
     Real GaussJacobiPolynomial::alpha(Size i) const {
+        if (i == 0) {
+            // The general formula below has a removable singularity at
+            // alpha+beta = 0, where num and denom share the factor
+            // alpha+beta; use the simplified form instead.
+            return (beta_ - alpha_) / (alpha_ + beta_ + 2.0);
+        }
+
         Real num = beta_*beta_ - alpha_*alpha_;
         Real denom = (2.0*i+alpha_+beta_)*(2.0*i+alpha_+beta_+2);
 
@@ -124,6 +143,14 @@ namespace QuantLib {
     }
 
     Real GaussJacobiPolynomial::beta(Size i) const {
+        if (i == 1) {
+            // The general formula below has a removable singularity at
+            // alpha+beta = -1, where num and denom share the factor
+            // 1+alpha+beta; use the simplified form instead.
+            const Real s = 2.0 + alpha_ + beta_;
+            return 4.0*(1.0+alpha_)*(1.0+beta_) / (s*s*(s+1.0));
+        }
+
         Real num = 4.0*i*(i+alpha_)*(i+beta_)*(i+alpha_+beta_);
         Real denom = (2.0*i+alpha_+beta_)*(2.0*i+alpha_+beta_)
                    * ((2.0*i+alpha_+beta_)*(2.0*i+alpha_+beta_)-1);
@@ -172,11 +199,19 @@ namespace QuantLib {
     }
 
     Real GaussHyperbolicPolynomial::beta(Size i) const {
-        return i ? M_PI_2*M_PI_2*i*i : M_PI;
+        return i != 0U ? M_PI_2 * M_PI_2 * i * i : M_PI;
     }
 
     Real GaussHyperbolicPolynomial::w(Real x) const {
         return 1/std::cosh(x);
+    }
+
+    Real GaussHyperbolicPolynomial::logW(Real x) const {
+        // cosh overflows above |x| of about 710, which would make the
+        // inherited log(w(x)) return -infinity. Use
+        // log(cosh x) = |x| - log 2 + log1p(exp(-2|x|)) instead.
+        const Real ax = std::fabs(x);
+        return -(ax - M_LN2 + std::log1p(std::exp(-2.0*ax)));
     }
 
 }

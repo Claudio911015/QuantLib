@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2000, 2001, 2002, 2003 RiskMap srl
+ Copyright (C) 2023, 2024 Skandinaviska Enskilda Banken AB (publ)
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -23,7 +24,7 @@ namespace QuantLib {
 
     SouthAfrica::SouthAfrica() {
         // all calendar instances share the same implementation instance
-        static ext::shared_ptr<Calendar::Impl> impl(new SouthAfrica::Impl);
+        static auto impl = ext::make_shared<SouthAfrica::Impl>();
         impl_ = impl;
     }
 
@@ -46,8 +47,6 @@ namespace QuantLib {
             // Freedom Day, April 27th (possibly moved to Monday)
             || ((d == 27 || (d == 28 && w == Monday))
                 && m == April)
-            // Election Day, April 14th 2004
-            || (d == 14 && m == April && y == 2004)
             // Workers Day, May 1st (possibly moved to Monday)
             || ((d == 1 || (d == 2 && w == Monday))
                 && m == May)
@@ -69,12 +68,19 @@ namespace QuantLib {
             // Day of Goodwill (possibly moved to Monday)
             || ((d == 26 || (d == 27 && w == Monday))
                 && m == December)
-            // one-shot: Election day 2009
+            // Election Days
+            || (d == 14 && m == April && y == 2004)
             || (d == 22 && m == April && y == 2009)
-            // one-shot: Election day 2016
             || (d == 3 && m == August && y == 2016)
+            || (d == 1 && m == November && y == 2021)
+            || (d == 29 && m == May && y == 2024)
+            || (d == 4 && m == November && y == 2026)
+            // one-shot: In lieu of Christmas falling on Sunday in 2022
+            || (d == 27 && m == December && y == 2022)
+            // one-shot: Special holiday to celebrate winning of Rugby World Cup 2023
+            || (d == 15 && m == December && y == 2023)
             )
-            return false;
+            return false; // NOLINT(readability-simplify-boolean-expr)
         return true;
     }
 

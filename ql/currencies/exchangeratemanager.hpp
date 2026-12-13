@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -26,10 +26,12 @@
 #define quantlib_exchange_rate_manager_hpp
 
 #include <ql/exchangerate.hpp>
-#include <ql/time/date.hpp>
 #include <ql/patterns/singleton.hpp>
+#include <ql/time/date.hpp>
 #include <list>
 #include <map>
+#include <string>
+#include <utility>
 
 namespace QuantLib {
 
@@ -70,18 +72,17 @@ namespace QuantLib {
         void clear();
 
         struct Entry {
-            Entry() {}
-            Entry(const ExchangeRate& rate,
-                  const Date& start, const Date& end)
-            : rate(rate), startDate(start), endDate(end) {}
+            Entry() = default;
+            Entry(ExchangeRate rate, const Date& start, const Date& end)
+            : rate(std::move(rate)), startDate(start), endDate(end) {}
             ExchangeRate rate;
             Date startDate, endDate;
         };
       private:
-        typedef BigInteger Key;
+        typedef std::pair<std::string, std::string> Key;
         mutable std::map<Key, std::list<Entry> > data_;
         Key hash(const Currency&, const Currency&) const;
-        bool hashes(Key, const Currency&) const;
+        bool hashes(const Key&, const Currency&) const;
         void addKnownRates();
         ExchangeRate directLookup(const Currency& source,
                                   const Currency& target,
@@ -89,8 +90,8 @@ namespace QuantLib {
         ExchangeRate smartLookup(const Currency& source,
                                  const Currency& target,
                                  const Date& date,
-                                 std::list<Integer> forbiddenCodes
-                                        = std::list<Integer>()) const;
+                                 std::list<std::string> forbiddenCodes
+                                        = std::list<std::string>()) const;
         const ExchangeRate* fetch(const Currency& source,
                                   const Currency& target,
                                   const Date& date) const;

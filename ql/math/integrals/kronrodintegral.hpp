@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -29,7 +29,7 @@
 #include <ql/types.hpp>
 #include <ql/utilities/null.hpp>
 #include <ql/math/integrals/integral.hpp>
-#include <ql/functional.hpp>
+#include <functional>
 
 namespace QuantLib {
 
@@ -57,9 +57,8 @@ namespace QuantLib {
         void setRelativeAccuracy(Real);
         Real relativeAccuracy() const;
       protected:
-        Real integrate(const ext::function<Real (Real)>& f,
-                       Real a,
-                       Real b) const;
+        Real integrate(const std::function<Real(Real)>& f, Real a, Real b) const override;
+
       private:
         Real relativeAccuracy_;
     };
@@ -85,17 +84,19 @@ namespace QuantLib {
     */
     class GaussKronrodAdaptive : public Integrator {
       public:
-          GaussKronrodAdaptive(Real tolerance,
-                               Size maxFunctionEvaluations = Null<Size>());
+        //! A null evaluation limit at construction uses a safeguard of 1000000 evaluations.
+        explicit GaussKronrodAdaptive(Real tolerance,
+                                      Size maxFunctionEvaluations = Null<Size>());
       protected:
-          Real integrate(const ext::function<Real (Real)>& f,
-                         Real a,
-                         Real b) const;
+        Real integrate(const std::function<Real(Real)>& f, Real a, Real b) const override;
+
       private:
-          Real integrateRecursively(const ext::function<Real (Real)>& f,
+          Real integrateRecursively(const std::function<Real (Real)>& f,
                                     Real a,
                                     Real b,
-                                    Real tolerance) const;
+                                    Real tolerance,
+                                    Real& error,
+                                    Size depth = 0) const;
       };
 }
 

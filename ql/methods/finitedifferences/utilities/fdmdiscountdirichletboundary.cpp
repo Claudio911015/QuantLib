@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -20,21 +20,19 @@
 
 /*! \file fdmdiscountdirichletboundary.cpp */
 
-#include <ql/termstructures/yieldtermstructure.hpp>
 #include <ql/methods/finitedifferences/utilities/fdmdiscountdirichletboundary.hpp>
+#include <ql/termstructures/yieldtermstructure.hpp>
+#include <utility>
 
 namespace QuantLib {
 
     namespace {
         class DiscountedCashflowAtBoundary {
           public:
-            DiscountedCashflowAtBoundary(
-                Time maturityTime,
-                Real valueOnBoundary,
-                const ext::shared_ptr<YieldTermStructure>& rTS)
-            : maturityTime_(maturityTime),
-              cashFlow_(valueOnBoundary),
-              rTS_(rTS) {}
+            DiscountedCashflowAtBoundary(Time maturityTime,
+                                         Real valueOnBoundary,
+                                         ext::shared_ptr<YieldTermStructure> rTS)
+            : maturityTime_(maturityTime), cashFlow_(valueOnBoundary), rTS_(std::move(rTS)) {}
 
             Real operator()(Real t) const {
                 return cashFlow_
@@ -56,7 +54,7 @@ namespace QuantLib {
         Size direction, Side side)
     : bc_(ext::make_shared<FdmTimeDepDirichletBoundary>(
             mesher,
-            ext::function<Real (Real)>(
+            std::function<Real (Real)>(
                 DiscountedCashflowAtBoundary(
                     maturityTime, valueOnBoundary, rTS)),
             direction, side)) {

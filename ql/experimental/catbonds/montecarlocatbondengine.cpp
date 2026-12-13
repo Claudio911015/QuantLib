@@ -10,25 +10,30 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/experimental/catbonds/montecarlocatbondengine.hpp>
 #include <ql/cashflows/cashflows.hpp>
+#include <ql/experimental/catbonds/montecarlocatbondengine.hpp>
+#include <ql/optional.hpp>
 #include <algorithm>
+#include <utility>
 
 namespace QuantLib {
 
     MonteCarloCatBondEngine::MonteCarloCatBondEngine(
-                             const ext::shared_ptr<CatRisk> catRisk,
-                             const Handle<YieldTermStructure>& discountCurve,
-                             boost::optional<bool> includeSettlementDateFlows)
-    : catRisk_(catRisk), discountCurve_(discountCurve),
-      includeSettlementDateFlows_(includeSettlementDateFlows) {
+        ext::shared_ptr<CatRisk> catRisk,
+        Handle<YieldTermStructure> discountCurve,
+        const std::optional<bool>& includeSettlementDateFlows,
+        Size maxPaths)
+    : catRisk_(std::move(catRisk)), discountCurve_(std::move(discountCurve)),
+      includeSettlementDateFlows_(includeSettlementDateFlows),
+      maxPaths_(maxPaths) {
+        QL_REQUIRE(maxPaths_ > 0, "maxPaths must be positive");
         registerWith(discountCurve_);
     }
 
@@ -38,10 +43,9 @@ namespace QuantLib {
 
         results_.valuationDate = (*discountCurve_)->referenceDate();
 
-        bool includeRefDateFlows =
-            includeSettlementDateFlows_ ?
-            *includeSettlementDateFlows_ :
-            Settings::instance().includeReferenceDateEvents();
+        bool includeRefDateFlows = includeSettlementDateFlows_ ? // NOLINT(readability-implicit-bool-conversion)
+                                       *includeSettlementDateFlows_ :
+                                       Settings::instance().includeReferenceDateEvents();
 
         Real lossProbability;
         Real exhaustionProbability;
@@ -73,8 +77,7 @@ namespace QuantLib {
 
     Real MonteCarloCatBondEngine::npv(bool includeSettlementDateFlows, Date settlementDate, Date npvDate, Real& lossProbability, Real &exhaustionProbability, Real& expectedLoss) const
     {
-        const size_t MAX_PATHS = 10000; //TODO
-        lossProbability =  0.0;
+        lossProbability = 0.0;
         exhaustionProbability = 0.0;
         expectedLoss = 0.0;
         if (arguments_.cashflows.empty())
@@ -93,42 +96,41 @@ namespace QuantLib {
         std::vector<std::pair<Date, Real> > eventsPath;
         NotionalPath notionalPath;
         Real riskFreeNPV = pathNpv(includeSettlementDateFlows, settlementDate, notionalPath);
-        size_t pathCount=0;
-        while(catSimulation->nextPath(eventsPath) && pathCount<MAX_PATHS)
-        {
+        Size pathCount = 0;
+        while (catSimulation->nextPath(eventsPath) && pathCount < maxPaths_) {
             arguments_.notionalRisk->updatePath(eventsPath, notionalPath);
-            if(notionalPath.loss()>0) { //optimization, most paths will not include any loss
+            if (notionalPath.loss() > 0) { // optimization: most paths will not include any loss
                 totalNPV += pathNpv(includeSettlementDateFlows, settlementDate, notionalPath);
-                lossProbability+=1;
-                if (notionalPath.loss()==1) 
-                    exhaustionProbability+=1;
-                expectedLoss+=notionalPath.loss();
+                lossProbability += 1;
+                if (notionalPath.loss() == 1)
+                    exhaustionProbability += 1;
+                expectedLoss += notionalPath.loss();
             } else {
                 totalNPV += riskFreeNPV;
             }
             pathCount++;
         }
-        lossProbability/=pathCount;
-        exhaustionProbability/=pathCount;
-        expectedLoss/=pathCount;
-        return totalNPV/(pathCount*discountCurve_->discount(npvDate));
+        QL_REQUIRE(pathCount > 0, "no Monte Carlo paths were generated");
+        lossProbability /= pathCount;
+        exhaustionProbability /= pathCount;
+        expectedLoss /= pathCount;
+        return totalNPV / (pathCount * discountCurve_->discount(npvDate));
     }
 
     Real MonteCarloCatBondEngine::pathNpv(bool includeSettlementDateFlows, 
                                           Date settlementDate, 
                                           const NotionalPath& notionalPath) const {
         Real totalNPV = 0.0;
-        for (Size i=0; i<arguments_.cashflows.size(); ++i) {
-            if (!arguments_.cashflows[i]->hasOccurred(settlementDate, 
-                                        includeSettlementDateFlows)) {
-                Real amount = cashFlowRiskyValue(arguments_.cashflows[i], notionalPath);
-                totalNPV += amount * discountCurve_->discount(arguments_.cashflows[i]->date());
+        for (auto& cashflow : arguments_.cashflows) {
+            if (!cashflow->hasOccurred(settlementDate, includeSettlementDateFlows)) {
+                Real amount = cashFlowRiskyValue(cashflow, notionalPath);
+                totalNPV += amount * discountCurve_->discount(cashflow->date());
             }
         }
         return totalNPV;
     }
 
-    Real MonteCarloCatBondEngine::cashFlowRiskyValue(const ext::shared_ptr<CashFlow> cf, 
+    Real MonteCarloCatBondEngine::cashFlowRiskyValue(const ext::shared_ptr<CashFlow>& cf,
                                                      const NotionalPath& notionalPath) const {
         return cf->amount()*notionalPath.notionalRate(cf->date()); //TODO: fix for more complicated cashflows
     }

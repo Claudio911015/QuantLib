@@ -13,102 +13,127 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "matrices.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/math/initializers.hpp>
-#include <ql/math/matrix.hpp>
-#include <ql/math/matrixutilities/choleskydecomposition.hpp>
-#include <ql/math/matrixutilities/pseudosqrt.hpp>
-#include <ql/math/matrixutilities/svd.hpp>
-#include <ql/math/matrixutilities/gmres.hpp>
-#include <ql/math/matrixutilities/bicgstab.hpp>
-#include <ql/math/matrixutilities/symmetricschurdecomposition.hpp>
-#include <ql/math/randomnumbers/mt19937uniformrng.hpp>
-#include <ql/math/matrixutilities/qrdecomposition.hpp>
-#include <ql/math/matrixutilities/basisincompleteordered.hpp>
 #include <ql/experimental/math/moorepenroseinverse.hpp>
-
-#include <boost/math/special_functions/fpclassify.hpp>
+#include <ql/math/matrix.hpp>
+#include <ql/math/matrixutilities/basisincompleteordered.hpp>
+#include <ql/math/matrixutilities/bicgstab.hpp>
+#include <ql/math/matrixutilities/choleskydecomposition.hpp>
+#include <ql/math/matrixutilities/gmres.hpp>
+#include <ql/math/matrixutilities/householder.hpp>
+#include <ql/math/matrixutilities/pseudosqrt.hpp>
+#include <ql/math/matrixutilities/qrdecomposition.hpp>
+#include <ql/math/matrixutilities/svd.hpp>
+#include <ql/math/matrixutilities/symmetricschurdecomposition.hpp>
+#include <ql/math/matrixutilities/sparsematrix.hpp>
+#include <ql/math/randomnumbers/mt19937uniformrng.hpp>
+#include <cmath>
+#include <iterator>
+#include <utility>
+#include <numeric>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
 using std::fabs;
 
-namespace {
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
 
-    Size N;
-    Matrix M1, M2, M3, M4, M5, M6, M7, I;
+BOOST_AUTO_TEST_SUITE(MatricesTests)
 
-    Real norm(const Array& v) {
-        return std::sqrt(DotProduct(v,v));
+#ifdef __cpp_concepts
+static_assert(std::random_access_iterator<Matrix::column_iterator>);
+static_assert(std::random_access_iterator<Matrix::const_column_iterator>);
+static_assert(std::random_access_iterator<Matrix::reverse_column_iterator>);
+static_assert(std::random_access_iterator<Matrix::const_reverse_column_iterator>);
+#endif
+
+Size N;
+Matrix M1, M2, M3, M4, M5, M6, M7, I;
+
+Real norm(const Array& v) {
+    return std::sqrt(DotProduct(v,v));
+}
+
+Real norm(const Matrix& m) {
+    Real sum = 0.0;
+    for (Size i=0; i<m.rows(); i++)
+        for (Size j=0; j<m.columns(); j++)
+            sum += m[i][j]*m[i][j];
+    return std::sqrt(sum);
+}
+
+void setup() {
+
+    N = 3;
+    M1 = M2 = I = Matrix(N,N);
+    M3 = Matrix(3,4);
+    M4 = Matrix(4,3);
+    M5 = Matrix(4, 4, 0.0);
+    M6 = Matrix(4, 4, 0.0);
+
+    M1[0][0] = 1.0;  M1[0][1] = 0.9;  M1[0][2] = 0.7;
+    M1[1][0] = 0.9;  M1[1][1] = 1.0;  M1[1][2] = 0.4;
+    M1[2][0] = 0.7;  M1[2][1] = 0.4;  M1[2][2] = 1.0;
+
+    M2[0][0] = 1.0;  M2[0][1] = 0.9;  M2[0][2] = 0.7;
+    M2[1][0] = 0.9;  M2[1][1] = 1.0;  M2[1][2] = 0.3;
+    M2[2][0] = 0.7;  M2[2][1] = 0.3;  M2[2][2] = 1.0;
+
+    I[0][0] = 1.0;  I[0][1] = 0.0;  I[0][2] = 0.0;
+    I[1][0] = 0.0;  I[1][1] = 1.0;  I[1][2] = 0.0;
+    I[2][0] = 0.0;  I[2][1] = 0.0;  I[2][2] = 1.0;
+
+    M3[0][0] = 1; M3[0][1] = 2; M3[0][2] = 3; M3[0][3] = 4;
+    M3[1][0] = 2; M3[1][1] = 0; M3[1][2] = 2; M3[1][3] = 1;
+    M3[2][0] = 0; M3[2][1] = 1; M3[2][2] = 0; M3[2][3] = 0;
+
+    M4[0][0] = 1;  M4[0][1] = 2;  M4[0][2] = 400;
+    M4[1][0] = 2;  M4[1][1] = 0;  M4[1][2] = 1;
+    M4[2][0] = 30; M4[2][1] = 2;  M4[2][2] = 0;
+    M4[3][0] = 2;  M4[3][1] = 0;  M4[3][2] = 1.05;
+
+    // from Higham - nearest correlation matrix
+    M5[0][0] = 2;   M5[0][1] = -1;  M5[0][2] = 0.0; M5[0][3] = 0.0;
+    M5[1][0] = M5[0][1];  M5[1][1] = 2;   M5[1][2] = -1;  M5[1][3] = 0.0;
+    M5[2][0] = M5[0][2]; M5[2][1] = M5[1][2];  M5[2][2] = 2;   M5[2][3] = -1;
+    M5[3][0] = M5[0][3]; M5[3][1] = M5[1][3]; M5[3][2] = M5[2][3];  M5[3][3] = 2;
+
+    // from Higham - nearest correlation matrix to M5
+    M6[0][0] = 1;        M6[0][1] = -0.8084124981;  M6[0][2] = 0.1915875019;   M6[0][3] = 0.106775049;
+    M6[1][0] = M6[0][1]; M6[1][1] = 1;        M6[1][2] = -0.6562326948;  M6[1][3] = M6[0][2];
+    M6[2][0] = M6[0][2]; M6[2][1] = M6[1][2]; M6[2][2] = 1;        M6[2][3] = M6[0][1];
+    M6[3][0] = M6[0][3]; M6[3][1] = M6[1][3]; M6[3][2] = M6[2][3]; M6[3][3] = 1;
+
+    M7 = M1;
+    M7[0][1] = 0.3; M7[0][2] = 0.2; M7[2][1] = 1.2;
+}
+
+class MatrixMult {
+  public:
+    explicit MatrixMult(Matrix m) : m_(std::move(m)) {}
+    Array operator()(const Array& x) const {
+        return m_ * x;
     }
 
-    Real norm(const Matrix& m) {
-        Real sum = 0.0;
-        for (Size i=0; i<m.rows(); i++)
-            for (Size j=0; j<m.columns(); j++)
-                sum += m[i][j]*m[i][j];
-        return std::sqrt(sum);
-    }
+  private:
+    const Matrix m_;
+};
 
-    void setup() {
-
-        N = 3;
-        M1 = M2 = I = Matrix(N,N);
-        M3 = Matrix(3,4);
-        M4 = Matrix(4,3);
-        M5 = Matrix(4, 4, 0.0);
-        M6 = Matrix(4, 4, 0.0);
-
-        M1[0][0] = 1.0;  M1[0][1] = 0.9;  M1[0][2] = 0.7;
-        M1[1][0] = 0.9;  M1[1][1] = 1.0;  M1[1][2] = 0.4;
-        M1[2][0] = 0.7;  M1[2][1] = 0.4;  M1[2][2] = 1.0;
-
-        M2[0][0] = 1.0;  M2[0][1] = 0.9;  M2[0][2] = 0.7;
-        M2[1][0] = 0.9;  M2[1][1] = 1.0;  M2[1][2] = 0.3;
-        M2[2][0] = 0.7;  M2[2][1] = 0.3;  M2[2][2] = 1.0;
-
-        I[0][0] = 1.0;  I[0][1] = 0.0;  I[0][2] = 0.0;
-        I[1][0] = 0.0;  I[1][1] = 1.0;  I[1][2] = 0.0;
-        I[2][0] = 0.0;  I[2][1] = 0.0;  I[2][2] = 1.0;
-
-        M3[0][0] = 1; M3[0][1] = 2; M3[0][2] = 3; M3[0][3] = 4;
-        M3[1][0] = 2; M3[1][1] = 0; M3[1][2] = 2; M3[1][3] = 1;
-        M3[2][0] = 0; M3[2][1] = 1; M3[2][2] = 0; M3[2][3] = 0;
-
-        M4[0][0] = 1;  M4[0][1] = 2;  M4[0][2] = 400;
-        M4[1][0] = 2;  M4[1][1] = 0;  M4[1][2] = 1;
-        M4[2][0] = 30; M4[2][1] = 2;  M4[2][2] = 0;
-        M4[3][0] = 2;  M4[3][1] = 0;  M4[3][2] = 1.05;
-
-        // from Higham - nearest correlation matrix
-        M5[0][0] = 2;   M5[0][1] = -1;  M5[0][2] = 0.0; M5[0][3] = 0.0;
-        M5[1][0] = M5[0][1];  M5[1][1] = 2;   M5[1][2] = -1;  M5[1][3] = 0.0;
-        M5[2][0] = M5[0][2]; M5[2][1] = M5[1][2];  M5[2][2] = 2;   M5[2][3] = -1;
-        M5[3][0] = M5[0][3]; M5[3][1] = M5[1][3]; M5[3][2] = M5[2][3];  M5[3][3] = 2;
-
-        // from Higham - nearest correlation matrix to M5
-        M6[0][0] = 1;        M6[0][1] = -0.8084124981;  M6[0][2] = 0.1915875019;   M6[0][3] = 0.106775049;
-        M6[1][0] = M6[0][1]; M6[1][1] = 1;        M6[1][2] = -0.6562326948;  M6[1][3] = M6[0][2];
-        M6[2][0] = M6[0][2]; M6[2][1] = M6[1][2]; M6[2][2] = 1;        M6[2][3] = M6[0][1];
-        M6[3][0] = M6[0][3]; M6[3][1] = M6[1][3]; M6[3][2] = M6[2][3]; M6[3][3] = 1;
-
-        M7 = M1;
-        M7[0][1] = 0.3; M7[0][2] = 0.2; M7[2][1] = 1.2;
-    }
-
+Real norm2(const Array& x) {
+    return std::sqrt(DotProduct(x,x));
 }
 
 
-void MatricesTest::testEigenvectors() {
+BOOST_AUTO_TEST_CASE(testEigenvectors) {
 
     BOOST_TEST_MESSAGE("Testing eigenvalues and eigenvectors calculation...");
 
@@ -116,9 +141,8 @@ void MatricesTest::testEigenvectors() {
 
     Matrix testMatrices[] = { M1, M2 };
 
-    for (Size k=0; k<LENGTH(testMatrices); k++) {
+    for (auto& M : testMatrices) {
 
-        Matrix& M = testMatrices[k];
         SymmetricSchurDecomposition dec(M);
         Array eigenValues = dec.eigenvalues();
         Matrix eigenVectors = dec.eigenvectors();
@@ -136,8 +160,9 @@ void MatricesTest::testEigenvectors() {
             // check decreasing ordering
             if (eigenValues[i] >= minHolder) {
                 BOOST_FAIL("Eigenvalues not ordered: " << eigenValues);
-            } else
+            } else {
                 minHolder = eigenValues[i];
+}
         }
 
         // check normalization
@@ -147,7 +172,7 @@ void MatricesTest::testEigenvectors() {
     }
 }
 
-void MatricesTest::testSqrt() {
+BOOST_AUTO_TEST_CASE(testSqrt) {
 
     BOOST_TEST_MESSAGE("Testing matricial square root...");
 
@@ -167,7 +192,7 @@ void MatricesTest::testSqrt() {
     }
 }
 
-void MatricesTest::testHighamSqrt() {
+BOOST_AUTO_TEST_CASE(testHighamSqrt) {
     BOOST_TEST_MESSAGE("Testing Higham matricial square root...");
 
     setup();
@@ -186,7 +211,144 @@ void MatricesTest::testHighamSqrt() {
     }
 }
 
-void MatricesTest::testSVD() {
+BOOST_AUTO_TEST_CASE(testPseudoSqrtSalvagingAlgorithms) {
+    BOOST_TEST_MESSAGE("Testing pseudo square root salvaging algorithms...");
+
+    setup();
+
+    const Matrix spectral = pseudoSqrt(M2, SalvagingAlgorithm::Spectral);
+    const Matrix hypersphere = pseudoSqrt(M2, SalvagingAlgorithm::Hypersphere);
+    const Matrix lowerDiagonal = pseudoSqrt(M2, SalvagingAlgorithm::LowerDiagonal);
+
+    for (const Matrix& root : {spectral, hypersphere, lowerDiagonal}) {
+        const Matrix covariance = root * transpose(root);
+        const SymmetricSchurDecomposition decomposition(covariance);
+
+        for (Size i = 0; i < M2.rows(); ++i) {
+            QL_CHECK_SMALL(covariance[i][i] - M2[i][i], 1.0e-12);
+            BOOST_CHECK_GE(decomposition.eigenvalues()[i], -1.0e-12);
+        }
+    }
+
+    const Matrix positiveHypersphere =
+        pseudoSqrt(M1, SalvagingAlgorithm::Hypersphere);
+    const Matrix positiveLowerDiagonal =
+        pseudoSqrt(M1, SalvagingAlgorithm::LowerDiagonal);
+    QL_CHECK_SMALL(
+        norm(positiveHypersphere * transpose(positiveHypersphere) - M1), 1.0e-12);
+    QL_CHECK_SMALL(
+        norm(positiveLowerDiagonal * transpose(positiveLowerDiagonal) - M1),
+        1.0e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testPseudoSqrtValidationAndPrincipalTolerance) {
+    BOOST_TEST_MESSAGE("Testing pseudo square root validation and tolerances...");
+
+    setup();
+
+    BOOST_CHECK_EXCEPTION(
+        pseudoSqrt(M2, SalvagingAlgorithm::None), Error,
+        ExpectedErrorMessage("negative eigenvalue(s)"));
+    BOOST_CHECK_EXCEPTION(
+        pseudoSqrt(M2, SalvagingAlgorithm::Principal), Error,
+        ExpectedErrorMessage("negative eigenvalue(s)"));
+    BOOST_CHECK_EXCEPTION(
+        pseudoSqrt(Matrix(2, 3, 1.0), SalvagingAlgorithm::None), Error,
+        ExpectedErrorMessage("non square matrix"));
+    BOOST_CHECK_EXCEPTION(
+        pseudoSqrt(Matrix(0, 0), SalvagingAlgorithm::None), Error,
+        ExpectedErrorMessage("matrix must not be empty"));
+    BOOST_CHECK_EXCEPTION(
+        pseudoSqrt(M1, static_cast<SalvagingAlgorithm::Type>(99)), Error,
+        ExpectedErrorMessage("unknown salvaging algorithm"));
+
+    Matrix nearlyPositive = M1;
+    nearlyPositive[0][0] += 1.0e-14;
+    nearlyPositive[1][1] += 1.0e-14;
+    const Matrix principal = pseudoSqrt(nearlyPositive, SalvagingAlgorithm::Principal);
+    QL_CHECK_SMALL(
+        norm(principal * transpose(principal) - nearlyPositive), 1.0e-12);
+
+    Matrix almostSemidefinite(1, 1);
+    almostSemidefinite[0][0] = -QL_EPSILON;
+    const Matrix principalAlmostSemidefinite =
+        pseudoSqrt(almostSemidefinite, SalvagingAlgorithm::Principal);
+    QL_CHECK_SMALL(principalAlmostSemidefinite[0][0], 1.0e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testRankReducedPseudoSqrtBranches) {
+    BOOST_TEST_MESSAGE("Testing rank-reduced pseudo square root branches...");
+
+    setup();
+
+    const Matrix fullRank = rankReducedSqrt(
+        M1, 3, 1.0, SalvagingAlgorithm::None);
+    const Matrix rankOne = rankReducedSqrt(
+        M1, 1, 1.0, SalvagingAlgorithm::None);
+    const Matrix halfSpectrum = rankReducedSqrt(
+        M1, 3, 0.5, SalvagingAlgorithm::None);
+
+    BOOST_CHECK_EQUAL(fullRank.columns(), 3);
+    BOOST_CHECK_EQUAL(rankOne.columns(), 1);
+    BOOST_CHECK_LE(halfSpectrum.columns(), 3U);
+    for (const Matrix& root : {fullRank, rankOne, halfSpectrum}) {
+        const Matrix covariance = root * transpose(root);
+        for (Size i = 0; i < M1.rows(); ++i)
+            QL_CHECK_SMALL(covariance[i][i] - M1[i][i], 1.0e-12);
+    }
+
+    const Matrix spectral = rankReducedSqrt(
+        M2, 3, 1.0, SalvagingAlgorithm::Spectral);
+    const Matrix higham = rankReducedSqrt(
+        M5, 4, 1.0, SalvagingAlgorithm::Higham);
+    BOOST_CHECK_EQUAL(spectral.columns(), 3);
+    BOOST_CHECK_EQUAL(higham.columns(), 4);
+
+    BOOST_CHECK_EXCEPTION(
+        rankReducedSqrt(M1, 3, 0.0, SalvagingAlgorithm::None), Error,
+        ExpectedErrorMessage("no eigenvalues retained"));
+    BOOST_CHECK_EXCEPTION(
+        rankReducedSqrt(M1, 3, 1.1, SalvagingAlgorithm::None), Error,
+        ExpectedErrorMessage("percentage to be retained > 100%"));
+    BOOST_CHECK_EXCEPTION(
+        rankReducedSqrt(M1, 0, 1.0, SalvagingAlgorithm::None), Error,
+        ExpectedErrorMessage("max rank required < 1"));
+    BOOST_CHECK_EXCEPTION(
+        rankReducedSqrt(Matrix(0, 0), 1, 1.0, SalvagingAlgorithm::None), Error,
+        ExpectedErrorMessage("matrix must not be empty"));
+    BOOST_CHECK_EXCEPTION(
+        rankReducedSqrt(M1, 3, 1.0, SalvagingAlgorithm::Hypersphere), Error,
+        ExpectedErrorMessage("unknown or invalid salvaging algorithm"));
+}
+
+BOOST_AUTO_TEST_CASE(testPseudoSqrtDegenerateInputs) {
+    BOOST_TEST_MESSAGE("Testing pseudo square root degenerate inputs...");
+
+    Matrix zero(3, 3, 0.0);
+    const Matrix zeroSpectral = pseudoSqrt(zero, SalvagingAlgorithm::Spectral);
+    const Matrix zeroPrincipal = pseudoSqrt(zero, SalvagingAlgorithm::Principal);
+    const Matrix zeroRankReduced = rankReducedSqrt(
+        zero, 10, 1.0, SalvagingAlgorithm::Spectral);
+
+    for (const Matrix& root : {zeroSpectral, zeroPrincipal, zeroRankReduced}) {
+        for (Size i = 0; i < root.rows(); ++i)
+            for (Size j = 0; j < root.columns(); ++j)
+                BOOST_CHECK(std::isfinite(root[i][j]));
+        QL_CHECK_SMALL(norm(root * transpose(root)), 1.0e-12);
+    }
+
+    Matrix singular(2, 2);
+    singular[0][0] = singular[0][1] = singular[1][0] = singular[1][1] = 1.0;
+    const Matrix spectral = pseudoSqrt(singular, SalvagingAlgorithm::Spectral);
+    const Matrix principal = pseudoSqrt(singular, SalvagingAlgorithm::Principal);
+    const Matrix rankReduced = rankReducedSqrt(
+        singular, 10, 1.0, SalvagingAlgorithm::None);
+
+    for (const Matrix& root : {spectral, principal, rankReduced})
+        QL_CHECK_SMALL(norm(root * transpose(root) - singular), 1.0e-12);
+}
+
+BOOST_AUTO_TEST_CASE(testSVD) {
 
     BOOST_TEST_MESSAGE("Testing singular value decomposition...");
 
@@ -195,18 +357,17 @@ void MatricesTest::testSVD() {
     Real tol = 1.0e-12;
     Matrix testMatrices[] = { M1, M2, M3, M4 };
 
-    for (Size j = 0; j < LENGTH(testMatrices); j++) {
+    for (auto& A : testMatrices) {
         // m >= n required (rows >= columns)
-        Matrix& A = testMatrices[j];
         SVD svd(A);
         // U is m x n
-        Matrix U = svd.U();
+        const Matrix& U = svd.U();
         // s is n long
         Array s = svd.singularValues();
         // S is n x n
         Matrix S = svd.S();
         // V is n x n
-        Matrix V = svd.V();
+        const Matrix& V = svd.V();
 
         for (Size i=0; i < S.rows(); i++) {
             if (S[i][i] != s[i])
@@ -231,7 +392,7 @@ void MatricesTest::testSVD() {
     }
 }
 
-void MatricesTest::testQRDecomposition() {
+BOOST_AUTO_TEST_CASE(testQRDecomposition) {
 
     BOOST_TEST_MESSAGE("Testing QR decomposition...");
 
@@ -241,11 +402,9 @@ void MatricesTest::testQRDecomposition() {
     Matrix testMatrices[] = { M1, M2, I,
                               M3, transpose(M3), M4, transpose(M4), M5 };
 
-    for (Size j = 0; j < LENGTH(testMatrices); j++) {
+    for (const auto& A : testMatrices) {
         Matrix Q, R;
         bool pivot = true;
-        const Matrix& A = testMatrices[j];
-
         const std::vector<Size> ipvt = qrDecomposition(A, Q, R, pivot);
 
         Matrix P(A.columns(), A.columns(), 0.0);
@@ -268,7 +427,7 @@ void MatricesTest::testQRDecomposition() {
     }
 }
 
-void MatricesTest::testQRSolve() {
+BOOST_AUTO_TEST_CASE(testQRSolve) {
 
     BOOST_TEST_MESSAGE("Testing QR solve...");
 
@@ -291,13 +450,12 @@ void MatricesTest::testQRSolve() {
                               bigM, transpose(bigM),
                               randM, transpose(randM) };
 
-    for (Size j = 0; j < LENGTH(testMatrices); j++) {
-        const Matrix& A = testMatrices[j];
+    for (const auto& A : testMatrices) {
         Array b(A.rows());
 
         for (Size k=0; k < 10; ++k) {
-            for (Array::iterator iter = b.begin(); iter != b.end(); ++iter) {
-                *iter = rng.next().value;
+            for (Real& iter : b) {
+                iter = rng.next().value;
             }
             const Array x = qrSolve(A, b, true);
 
@@ -321,7 +479,7 @@ void MatricesTest::testQRSolve() {
                     if (w[i] > threshold) {
                         const Real u = std::inner_product(U.column_begin(i),
                                                           U.column_end(i),
-                                                          b.begin(), 0.0)/w[i];
+                                                          b.begin(), Real(0.0))/w[i];
 
                         for (Size j=0; j<n; ++j) {
                             xr[j]  +=u*V[j][i];
@@ -339,7 +497,7 @@ void MatricesTest::testQRSolve() {
     }
 }
 
-void MatricesTest::testInverse() {
+BOOST_AUTO_TEST_CASE(testInverse) {
 
     BOOST_TEST_MESSAGE("Testing LU inverse calculation...");
 
@@ -348,8 +506,7 @@ void MatricesTest::testInverse() {
     Real tol = 1.0e-12;
     Matrix testMatrices[] = { M1, M2, I, M5 };
 
-    for (Size j = 0; j < LENGTH(testMatrices); j++) {
-        const Matrix& A = testMatrices[j];
+    for (const auto& A : testMatrices) {
         const Matrix invA = inverse(A);
 
         const Matrix I1 = invA*A;
@@ -368,7 +525,7 @@ void MatricesTest::testInverse() {
     }
 }
 
-void MatricesTest::testDeterminant() {
+BOOST_AUTO_TEST_CASE(testDeterminant) {
 
     BOOST_TEST_MESSAGE("Testing LU determinant calculation...");
 
@@ -379,7 +536,7 @@ void MatricesTest::testDeterminant() {
     // expected results calculated with octave
     Real expected[] = { 0.044, -0.012, 5.0, 5.7621e-11, 1.0};
 
-    for (Size j=0; j<LENGTH(testMatrices); ++j) {
+    for (Size j=0; j<std::size(testMatrices); ++j) {
         const Real calculated = determinant(testMatrices[j]);
         if (std::fabs(expected[j] - calculated) > tol)
             BOOST_FAIL("determinant calculation failed "
@@ -391,10 +548,10 @@ void MatricesTest::testDeterminant() {
     MersenneTwisterUniformRng rng(1234);
     for (Size j=0; j<100; ++j) {
         Matrix m(3, 3, 0.0);
-        for (Matrix::iterator iter = m.begin(); iter != m.end(); ++iter)
-            *iter = rng.next().value;
+        for (Real& iter : m)
+            iter = rng.next().value;
 
-        if (!(j%3)) {
+        if ((j % 3) == 0U) {
             // every third matrix is a singular matrix
             Size row = Size(3*rng.next().value);
             std::fill(m.row_begin(row), m.row_end(row), 0.0);
@@ -421,7 +578,7 @@ void MatricesTest::testDeterminant() {
     }
 }
 
-void MatricesTest::testOrthogonalProjection() {
+BOOST_AUTO_TEST_CASE(testOrthogonalProjection) {
     BOOST_TEST_MESSAGE("Testing orthogonal projections...");
 
     Size dimension = 1000;
@@ -487,7 +644,7 @@ void MatricesTest::testOrthogonalProjection() {
 
 }
 
-void MatricesTest::testCholeskyDecomposition() {
+BOOST_AUTO_TEST_CASE(testCholeskyDecomposition) {
 
     BOOST_TEST_MESSAGE("Testing Cholesky Decomposition...");
 
@@ -544,7 +701,7 @@ void MatricesTest::testCholeskyDecomposition() {
     Real tol = 1.0E-12;
     for(Size i=0;i<11;++i) {
         for(Size j=0;j<11;++j) {
-            if(boost::math::isnan(m2[i][j])) {
+            if(std::isnan(m2[i][j])) {
                 BOOST_FAIL("Faield to verify Cholesky decomposition at (i,j)=("
                            << i << "," << j << "), replicated value is nan");
             }
@@ -558,7 +715,7 @@ void MatricesTest::testCholeskyDecomposition() {
     }
 }
 
-void MatricesTest::testMoorePenroseInverse() {
+BOOST_AUTO_TEST_CASE(testMoorePenroseInverse) {
 
     BOOST_TEST_MESSAGE("Testing Moore-Penrose inverse...");
 
@@ -581,7 +738,7 @@ void MatricesTest::testMoorePenroseInverse() {
 
     Real cached[6] = {1.153846153846152, 1.461538461538463, 1.384615384615384,
                       1.384615384615385, 1.461538461538462, 1.153846153846152};
-    Real tol = 500.0 * QL_EPSILON;
+    constexpr double tol = 500.0 * QL_EPSILON;
 
     for (Size i = 0; i < 6; ++i) {
         if (std::abs(x[i] - cached[i]) > tol) {
@@ -594,7 +751,7 @@ void MatricesTest::testMoorePenroseInverse() {
     }
 
     Array y = A*x;
-    Real tol2 = 2000.0 * QL_EPSILON;
+    constexpr double tol2 = 2000.0 * QL_EPSILON;
     for (Size i = 0; i < 6; ++i) {
         if (std::abs(y[i] - 260.0) > tol2) {
             BOOST_FAIL(
@@ -607,25 +764,7 @@ void MatricesTest::testMoorePenroseInverse() {
 
 }
 
-namespace {
-    class MatrixMult {
-      public:
-        explicit MatrixMult(const Matrix& m) : m_(m) {}
-        Disposable<Array> operator()(const Array& x) const {
-            Array retVal = m_*x;
-            return retVal;
-        }
-
-      private:
-        const Matrix m_;
-    };
-
-    Real norm2(const Array& x) {
-        return std::sqrt(DotProduct(x,x));
-    }
-}
-
-void MatricesTest::testIterativeSolvers() {
+BOOST_AUTO_TEST_CASE(testIterativeSolvers) {
     BOOST_TEST_MESSAGE("Testing iterative solvers...");
 
     setup();
@@ -633,7 +772,7 @@ void MatricesTest::testIterativeSolvers() {
     Array b(3);
     b[0] = 1.0; b[1] = 0.5; b[2] = 3.0;
 
-    const Real relTol = 1e4*QL_EPSILON;
+    constexpr double relTol = 1e4 * QL_EPSILON;
 
     const Array x = BiCGstab(MatrixMult(M1), 3, relTol).solve(b).x;
     if (norm2(M1*x-b)/norm2(b) > relTol) {
@@ -649,11 +788,11 @@ void MatricesTest::testIterativeSolvers() {
                 << "\n  rel tolerance : " << relTol);
     }
     const Array errors = Array(u.errors.begin(), u.errors.end());
-    for (Size i=0; i < errors.size(); ++i) {
-        const Array x = GMRES(MatrixMult(M1), 10, 1.01*errors[i]).solve(b, b).x;
+    for (Real error : errors) {
+        const Array x = GMRES(MatrixMult(M1), 10, 1.01 * error).solve(b, b).x;
 
         const Real calculated = norm2(M1*x-b)/norm2(b);
-        const Real expected = errors[i];
+        const Real expected = error;
 
         if (std::fabs(calculated - expected) > relTol) {
             BOOST_FAIL("Failed to calculate solution error"
@@ -662,7 +801,6 @@ void MatricesTest::testIterativeSolvers() {
         }
     }
 
-    #if !defined(QL_NO_UBLAS_SUPPORT)
     const Array v = GMRES(MatrixMult(M1), 1, relTol,
         MatrixMult(inverse(M1))).solve(b, b).x;
 
@@ -681,79 +819,415 @@ void MatricesTest::testIterativeSolvers() {
                 << "\n  rel error     : " << norm2(M1*w-b)/norm2(b)
                 << "\n  rel tolerance : " << relTol);
     }
-    #endif
 }
 
-void MatricesTest::testInitializers() {
-    BOOST_TEST_MESSAGE("Testing matrix and array initializers...");
+BOOST_AUTO_TEST_CASE(testGmresExactBreakdown) {
+    BOOST_TEST_MESSAGE("Testing GMRES exact Krylov breakdown...");
 
-    Array a1(0);
-    BOOST_CHECK_THROW({ a1 << 1.0; }, QuantLib::Error);
+    const Real tolerance = 1.0e-12;
+    const GMRES::MatrixMult identity = [](const Array& x) { return x; };
+    const GMRES::MatrixMult twiceIdentity = [](const Array& x) { return 2.0 * x; };
+    const GMRES::MatrixMult halfIdentity = [](const Array& x) { return 0.5 * x; };
+    const Array b(1, 2.0);
 
-    Array a2(1);
-    BOOST_CHECK_NO_THROW({ a2 << 1.0; });
-    // the macro doesn't work on VC++ when the code contains commas
-    try {
-        a2 << 1.0, 2.0;
-        QL_FAIL("failed to throw the expected exception");
-    } catch(QuantLib::Error&) {}
+    const GMRES solver(identity, 2, tolerance);
+    const GMRESResult first = solver.solve(b);
+    BOOST_REQUIRE_EQUAL(first.x.size(), 1);
+    QL_CHECK_SMALL(first.x[0] - 2.0, tolerance);
+    QL_CHECK_SMALL(first.errors.back(), tolerance);
+    QL_CHECK_SMALL(norm2(identity(first.x) - b), tolerance);
 
-    Array a3(1);
-    a3 << 1.0;
-    BOOST_REQUIRE(a3.size() == 1);
-    BOOST_CHECK_EQUAL(a3[0], 1.0);
-
-    Array a4(5);
-    a4 << 1.0, 2.2, 3.3, 4.4, 5.5;
-    BOOST_REQUIRE(a4.size() == 5);
-    BOOST_CHECK_EQUAL(a4[0], 1.0);
-    BOOST_CHECK_EQUAL(a4[1], 2.2);
-    BOOST_CHECK_EQUAL(a4[2], 3.3);
-    BOOST_CHECK_EQUAL(a4[3], 4.4);
-    BOOST_CHECK_EQUAL(a4[4], 5.5);
-
-    Matrix m1(0, 0);
-    BOOST_CHECK_THROW({ m1 << 1.0; }, QuantLib::Error);
-
-    Matrix m2(2, 2);
-    m2 << 1.0, 2.0,
-          3.0, 4.0;
-    // see above
-    try {
-        m2 << 1.0, 2.0, 3.0,
-              4.0, 5.0, 6.0,
-              7.0, 8.0, 9.0;
-    } catch (QuantLib::Error&) {}
-
-    Matrix m3(2,2);
-    m3 << 1.0, 2.0,
-          3.0, 4.0;
-    BOOST_REQUIRE(m3.rows() == 2);
-    BOOST_REQUIRE(m3.columns() == 2);
-    BOOST_CHECK_EQUAL(m3(0, 0), 1.0);
-    BOOST_CHECK_EQUAL(m3(0, 1), 2.0);
-    BOOST_CHECK_EQUAL(m3(1, 0), 3.0);
-    BOOST_CHECK_EQUAL(m3(1, 1), 4.0);
+    const GMRES preconditioned(twiceIdentity, 2, tolerance, halfIdentity);
+    const GMRESResult restarted = preconditioned.solveWithRestart(2, b);
+    BOOST_REQUIRE_EQUAL(restarted.x.size(), 1);
+    QL_CHECK_SMALL(restarted.x[0] - 1.0, tolerance);
+    QL_CHECK_SMALL(restarted.errors.back(), tolerance);
+    QL_CHECK_SMALL(norm2(twiceIdentity(restarted.x) - b), tolerance);
 }
 
-test_suite* MatricesTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Matrix tests");
+BOOST_AUTO_TEST_CASE(testGmresLaterExactBreakdown) {
+    BOOST_TEST_MESSAGE("Testing GMRES exact breakdown after multiple iterations...");
 
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testOrthogonalProjection));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testEigenvectors));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testSqrt));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testSVD));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testHighamSqrt));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testQRDecomposition));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testQRSolve));
-    #if !defined(QL_NO_UBLAS_SUPPORT)
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testInverse));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testDeterminant));
-    #endif
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testCholeskyDecomposition));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testMoorePenroseInverse));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testIterativeSolvers));
-    suite->add(QUANTLIB_TEST_CASE(&MatricesTest::testInitializers));
-    return suite;
+    const Real tolerance = 1.0e-12;
+    const GMRES::MatrixMult swap = [](const Array& x) {
+        return Array{x[1], x[0]};
+    };
+    const Array b{1.0, 0.0};
+    const GMRESResult result = GMRES(swap, 3, tolerance).solve(b);
+    BOOST_REQUIRE_EQUAL(result.x.size(), 2);
+    QL_CHECK_SMALL(result.x[0], tolerance);
+    QL_CHECK_SMALL(result.x[1] - 1.0, tolerance);
+    QL_CHECK_SMALL(result.errors.back(), tolerance);
+    QL_CHECK_SMALL(norm2(swap(result.x) - b), tolerance);
 }
 
+BOOST_AUTO_TEST_CASE(testGmresSingularBreakdown) {
+    BOOST_TEST_MESSAGE("Testing GMRES singular Krylov breakdown...");
+
+    const GMRES::MatrixMult zero = [](const Array& x) { return Array(x.size(), 0.0); };
+    const GMRES solver(zero, 2, 1.0e-12);
+    BOOST_CHECK_EXCEPTION(solver.solve(Array(1, 1.0)), Error,
+                          ExpectedErrorMessage("GMRES breakdown: singular Krylov system"));
+    BOOST_CHECK_EXCEPTION(solver.solveWithRestart(2, Array(1, 1.0)), Error,
+                          ExpectedErrorMessage("GMRES breakdown: singular Krylov system"));
+}
+
+BOOST_AUTO_TEST_CASE(testGmresNearBreakdownDoesNotConverge) {
+    BOOST_TEST_MESSAGE("Testing GMRES near-breakdown without convergence...");
+
+    const GMRES::MatrixMult scaledSwap = [](const Array& x) {
+        return Array{1.0e-40 * x[1], 1.0e-40 * x[0]};
+    };
+    const GMRES solver(scaledSwap, 3, 1.0e-12);
+    const Array b{1.0, 0.0};
+    BOOST_CHECK_EXCEPTION(solver.solve(b), Error, ExpectedErrorMessage("could not converge"));
+    BOOST_CHECK_EXCEPTION(solver.solveWithRestart(2, b), Error,
+                          ExpectedErrorMessage("could not converge"));
+}
+
+BOOST_AUTO_TEST_CASE(testBiCGstabConvergenceOnLastIteration) {
+    BOOST_TEST_MESSAGE("Testing BiCGstab convergence on last permitted iteration...");
+
+    Matrix A(3, 3);
+    A[0][0] =  1.0; A[0][1] = -2.0; A[0][2] = -3.0;
+    A[1][0] = -2.0; A[1][1] =  2.0; A[1][2] = -2.0;
+    A[2][0] = -1.0; A[2][1] = -3.0; A[2][2] = -2.0;
+
+    const Array b = {1.0, 1.0, 2.0};
+    constexpr Real relTol = 1.0e-12;
+
+    // This system converges exactly on the 2nd iteration.
+    // When maxIter == 2, convergence is achieved on the last permitted iteration.
+    const BiCGStabResult res = BiCGstab(MatrixMult(A), 2, relTol).solve(b);
+    QL_CHECK_SMALL(res.error, relTol);
+    QL_CHECK_SMALL(norm2(A * res.x - b) / norm2(b), relTol);
+
+    // When maxIter == 1, the budget is insufficient and it must throw.
+    BOOST_CHECK_EXCEPTION(BiCGstab(MatrixMult(A), 1, relTol).solve(b),
+                          Error, ExpectedErrorMessage("max number of iterations exceeded"));
+}
+
+BOOST_AUTO_TEST_CASE(testInitializers) {
+    BOOST_TEST_MESSAGE("Testing matrix initializers...");
+
+    Matrix m1 = {};
+    BOOST_REQUIRE(m1.rows() == 0);
+    BOOST_REQUIRE(m1.columns() == 0);
+
+    Matrix m2 = {
+        {1.0, 2.0, 3.0},
+        {4.0, 5.0, 6.0}
+    };
+    BOOST_REQUIRE(m2.rows() == 2);
+    BOOST_REQUIRE(m2.columns() == 3);
+    BOOST_CHECK_EQUAL(m2(0, 0), 1.0);
+    BOOST_CHECK_EQUAL(m2(0, 1), 2.0);
+    BOOST_CHECK_EQUAL(m2(0, 2), 3.0);
+    BOOST_CHECK_EQUAL(m2(1, 0), 4.0);
+    BOOST_CHECK_EQUAL(m2(1, 1), 5.0);
+    BOOST_CHECK_EQUAL(m2(1, 2), 6.0);
+}
+
+
+typedef std::pair< std::pair< std::vector<Size>, std::vector<Size> >,
+                   std::vector<Real> > coordinate_tuple;
+
+coordinate_tuple sparseMatrixToCoordinateTuple(const SparseMatrix& m) {
+    std::vector<Size> row_idx, col_idx;
+    std::vector<Real> data;
+    for (auto iter1 = m.begin1(); iter1 != m.end1(); ++iter1)
+        for (auto iter2 = iter1.begin(); iter2 != iter1.end(); ++iter2) {
+            row_idx.push_back(iter1.index1());
+            col_idx.push_back(iter2.index2());
+            data.push_back(*iter2);
+        }
+
+    return std::make_pair(std::make_pair(row_idx, col_idx), data);
+}
+
+
+BOOST_AUTO_TEST_CASE(testSparseMatrixMemory) {
+
+    BOOST_TEST_MESSAGE("Testing sparse matrix memory layout...");
+
+    SparseMatrix m(8, 4);
+    BOOST_CHECK_EQUAL(m.filled1(), 1);
+    BOOST_CHECK_EQUAL(m.size1(), 8);
+    BOOST_CHECK_EQUAL(m.size2(), 4);
+    BOOST_CHECK_EQUAL(std::distance(m.begin1(), m.end1()), m.size1());
+
+    auto coords = sparseMatrixToCoordinateTuple(m);
+    BOOST_CHECK_EQUAL(coords.first.first.size(), 0);
+
+    m(3, 1) = 42;
+    coords = sparseMatrixToCoordinateTuple(m);
+    BOOST_CHECK_EQUAL(std::distance(m.begin1(), m.end1()), m.size1());
+    BOOST_CHECK_EQUAL(coords.first.first.size(), 1);
+    BOOST_CHECK_EQUAL(coords.first.first[0], 3);
+    BOOST_CHECK_EQUAL(coords.first.second[0], 1);
+    BOOST_CHECK_EQUAL(coords.second[0], 42);
+
+    m(1, 2) = 6;
+    coords = sparseMatrixToCoordinateTuple(m);
+    BOOST_CHECK_EQUAL(coords.first.first.size(), 2);
+    BOOST_CHECK_EQUAL(coords.first.first[0], 1);
+    BOOST_CHECK_EQUAL(coords.first.second[0], 2);
+    BOOST_CHECK_EQUAL(coords.second[0], 6);
+
+    Array x{1, 2, 3, 4};
+    Array y = prod(m, x);
+    BOOST_CHECK_EQUAL(y, Array({0, 18, 0, 84, 0, 0, 0, 0}));
+
+    m(3, 2) = 43;
+    coords = sparseMatrixToCoordinateTuple(m);
+    BOOST_CHECK_EQUAL(coords.first.first.size(), 3);
+    BOOST_CHECK_EQUAL(coords.first.first[2], 3);
+    BOOST_CHECK_EQUAL(coords.first.second[2], 2);
+    BOOST_CHECK_EQUAL(coords.second[2], 43);
+
+    m(7, 3) = 44;
+    coords = sparseMatrixToCoordinateTuple(m);
+    BOOST_CHECK_EQUAL(coords.first.first.size(), 4);
+    BOOST_CHECK_EQUAL(coords.first.first[3], 7);
+    BOOST_CHECK_EQUAL(coords.first.second[3], 3);
+    BOOST_CHECK_EQUAL(coords.second[3], 44);
+
+    y = prod(m, x);
+    BOOST_CHECK_EQUAL(y, Array({0, 18, 0, 213, 0, 0, 0, 176}));
+
+    Size entries(0);
+    for (auto iter1 = m.begin1(); iter1 != m.end1(); ++iter1)
+        entries+=std::distance(iter1.begin(), iter1.end());
+
+    BOOST_CHECK_EQUAL(entries, 4);
+
+}
+
+#define QL_CHECK_CLOSE_MATRIX_TOL(actual, expected, tol)                    \
+    BOOST_REQUIRE(actual.rows() == expected.rows() &&                       \
+                  actual.columns() == expected.columns());                  \
+    for (auto i = 0u; i < actual.rows(); i++) {                             \
+        for (auto j = 0u; j < actual.columns(); j++) {                      \
+            QL_CHECK_CLOSE(actual(i, j), expected(i, j), tol);              \
+        }                                                                   \
+    }                                                                       \
+
+
+#define QL_CHECK_CLOSE_MATRIX(actual, expected)                             \
+        QL_CHECK_CLOSE_MATRIX_TOL(actual, expected, 100 * QL_EPSILON)       \
+
+
+BOOST_AUTO_TEST_CASE(testOperators) {
+
+    BOOST_TEST_MESSAGE("Testing matrix operators...");
+
+    auto get_matrix = []() {
+        return Matrix(2, 3, 4.0);
+    };
+
+    const auto m = get_matrix();
+
+    const auto negative = Matrix(2, 3, -4.0);
+    const auto lvalue_negative = -m;
+    const auto rvalue_negative = -get_matrix();
+
+    QL_CHECK_CLOSE_MATRIX(lvalue_negative, negative);
+    QL_CHECK_CLOSE_MATRIX(rvalue_negative, negative);
+
+    const auto matrix_sum = Matrix(2, 3, 8.0);
+    const auto lvalue_lvalue_sum = m + m;
+    const auto lvalue_rvalue_sum = m + get_matrix();
+    const auto rvalue_lvalue_sum = get_matrix() + m;
+    const auto rvalue_rvalue_sum = get_matrix() + get_matrix();
+
+    QL_CHECK_CLOSE_MATRIX(lvalue_lvalue_sum, matrix_sum);
+    QL_CHECK_CLOSE_MATRIX(lvalue_rvalue_sum, matrix_sum);
+    QL_CHECK_CLOSE_MATRIX(rvalue_lvalue_sum, matrix_sum);
+    QL_CHECK_CLOSE_MATRIX(rvalue_rvalue_sum, matrix_sum);
+
+    const auto matrix_difference = Matrix(2, 3, 0.0);
+    const auto lvalue_lvalue_difference = m - m;  // NOLINT(misc-redundant-expression)
+    const auto lvalue_rvalue_difference = m - get_matrix();
+    const auto rvalue_lvalue_difference = get_matrix() - m;
+    const auto rvalue_rvalue_difference = get_matrix() - get_matrix();
+
+    QL_CHECK_CLOSE_MATRIX(lvalue_lvalue_difference, matrix_difference);
+    QL_CHECK_CLOSE_MATRIX(lvalue_rvalue_difference, matrix_difference);
+    QL_CHECK_CLOSE_MATRIX(rvalue_lvalue_difference, matrix_difference);
+    QL_CHECK_CLOSE_MATRIX(rvalue_rvalue_difference, matrix_difference);
+
+    const auto scalar_product = Matrix(2, 3, 6.0);
+    const auto lvalue_real_product = m * 1.5;
+    const auto rvalue_real_product = get_matrix() * 1.5;
+    const auto real_lvalue_product = 1.5 * m;
+    const auto real_rvalue_product = 1.5 * get_matrix();
+
+    QL_CHECK_CLOSE_MATRIX(lvalue_real_product, scalar_product);
+    QL_CHECK_CLOSE_MATRIX(rvalue_real_product, scalar_product);
+    QL_CHECK_CLOSE_MATRIX(real_lvalue_product, scalar_product);
+    QL_CHECK_CLOSE_MATRIX(real_rvalue_product, scalar_product);
+
+    const auto scalar_quotient = Matrix(2, 3, 2.0);
+    const auto lvalue_real_quotient = m / 2.0;
+    const auto rvalue_real_quotient = get_matrix() / 2.0;
+
+    QL_CHECK_CLOSE_MATRIX(lvalue_real_quotient, scalar_quotient);
+    QL_CHECK_CLOSE_MATRIX(rvalue_real_quotient, scalar_quotient);
+}
+
+namespace MatrixTests {
+    Matrix createTestCorrelationMatrix(Size n) {
+        Matrix rho(n, n);
+        for (Size i=0; i < n; ++i)
+            for (Size j=i; j < n; ++j)
+                rho[i][j] = rho[j][i] =
+                    std::exp(-0.1*std::abs(Real(i)-Real(j)) - ((i!=j) ? 0.02*(i+j): 0.0));
+
+        return rho;
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testPrincipalMatrixSqrt) {
+    BOOST_TEST_MESSAGE("Testing principal matrix pseudo sqrt...");
+
+    std::vector<Size> dims = {1, 4, 10, 40};
+    for (Size n: dims) {
+        const Matrix rho = MatrixTests::createTestCorrelationMatrix(n);
+        const Matrix sqrtRho = pseudoSqrt(rho, SalvagingAlgorithm::Principal);
+
+        // matrix is symmetric
+        QL_CHECK_CLOSE_MATRIX_TOL(sqrtRho, transpose(sqrtRho), 1e3*QL_EPSILON);
+
+        // matrix is square root of original matrix
+        QL_CHECK_CLOSE_MATRIX_TOL((sqrtRho*sqrtRho), rho, 1e5*QL_EPSILON);
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(testCholeskySolverFor) {
+    BOOST_TEST_MESSAGE("Testing CholeskySolverFor...");
+
+    MersenneTwisterUniformRng rng(1234);
+
+    std::vector<Size> dims = {1, 4, 10, 25, 50};
+    for (Size n: dims) {
+
+        Array b(n);
+        for (Size i=0; i < n; ++i)
+            b[i] = rng.nextReal();
+
+        const Matrix rho = MatrixTests::createTestCorrelationMatrix(n);
+        const Array x = CholeskySolveFor(CholeskyDecomposition(rho), b);
+
+        const Array diff = Abs(rho*x - b);
+
+        QL_CHECK_SMALL(std::sqrt(DotProduct(diff, diff)), 20*std::sqrt(n)*QL_EPSILON);
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(testCholeskySolverForIncomplete) {
+    BOOST_TEST_MESSAGE("Testing CholeskySolverFor with incomplete matrix...");
+
+    const Size n = 4;
+
+    Matrix rho(n, n, 0.0);
+    rho[0][0] = rho[1][1] = Real(1);
+    rho[0][1] = rho[1][0] = 0.9;
+
+    const Matrix L = CholeskyDecomposition(rho, true);
+    QL_CHECK_CLOSE_MATRIX((L*transpose(L)), rho);
+}
+
+namespace {
+    void QL_CHECK_CLOSE_ARRAY_TOL(
+        const Array& actual, const Array& expected, Real tol) {
+        BOOST_REQUIRE(actual.size() == expected.size());
+        for (auto i = 0U; i < actual.size(); i++) {
+            QL_CHECK_SMALL(actual[i] - expected[i], tol);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testHouseholderTransformation) {
+    BOOST_TEST_MESSAGE("Testing Householder Transformation...");
+
+    MersenneTwisterUniformRng rng(1234);
+
+    const auto I = [](Size i) -> Matrix {
+        Matrix id(i, i, 0.0);
+        for (Size j=0; j < i; ++j)
+            id[j][j] = 1.0;
+
+        return id;
+    };
+
+    for (Size i=1; i < 10; ++i) {
+        Array v(i), x(i);
+        for (Size j=0; j < i; ++j) {
+            v[j] = rng.nextReal()-0.5;
+            x[j] = rng.nextReal()-0.5;
+        }
+
+        const Array expected = (I(i)- 2.0*outerProduct(v, v))*x;
+        const Array calculated = HouseholderTransformation(v)(x);
+        QL_CHECK_CLOSE_ARRAY_TOL(calculated, expected, 1e4*QL_EPSILON);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testHouseholderReflection) {
+    BOOST_TEST_MESSAGE("Testing Householder Reflection...");
+
+    constexpr double tol = 1e4*QL_EPSILON;
+
+    const auto e = [](Size n, Size m=0) -> Array {
+        Array e(n, 0.0);
+        e[m] = 1.0;
+        return e;
+    };
+
+    for (Size i=0; i < 5; ++i) {
+        QL_CHECK_CLOSE_ARRAY_TOL(
+            HouseholderReflection(e(5))(e(5, i)), e(5), tol);
+        QL_CHECK_CLOSE_ARRAY_TOL(
+            HouseholderReflection(e(5))(M_PI*e(5, i)), M_PI*e(5), tol);
+        QL_CHECK_CLOSE_ARRAY_TOL(
+            HouseholderReflection(e(5))(
+                e(5, i) + e(5)),
+                ((i==0)? 2.0 : M_SQRT2)*e(5), tol);
+    }
+
+    // limits
+    for (Real x=10; x > 1e-50; x*=0.1) {
+        QL_CHECK_CLOSE_ARRAY_TOL(
+            HouseholderReflection(e(3))(
+                Array({10.0, x, 0})),
+                std::sqrt(10.0*10.0+x*x)*e(3), tol
+        );
+
+        QL_CHECK_CLOSE_ARRAY_TOL(
+            HouseholderReflection(e(3))(
+                Array({10.0, x, 1e-3})),
+                std::sqrt(10.0*10.0+x*x+1e-3*1e-3)*e(3), tol
+        );
+    }
+
+    MersenneTwisterUniformRng rng(1234);
+
+    for (Size i=0; i < 100; ++i) {
+        const Array v = Array({rng.nextReal(), rng.nextReal(), rng.nextReal()}) - 0.5;
+        const Matrix u = HouseholderTransformation(v / Norm2(v)).getMatrix();
+
+        const Array eu = u*e(3, i%3);
+        const Array a = Array({rng.nextReal(), rng.nextReal(), rng.nextReal()}) - 0.5;
+
+        const Matrix H = HouseholderTransformation(
+            HouseholderReflection(eu).reflectionVector(a)).getMatrix();
+
+        QL_CHECK_CLOSE_ARRAY_TOL(u*H*a, Norm2(a)*e(3, i%3), tol);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

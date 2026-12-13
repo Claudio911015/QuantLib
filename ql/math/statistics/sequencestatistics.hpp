@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -53,7 +53,7 @@ namespace QuantLib {
         typedef StatisticsType statistics_type;
         typedef std::vector<typename StatisticsType::value_type> value_type;
         // constructor
-        GenericSequenceStatistics(Size dimension = 0);
+        explicit GenericSequenceStatistics(Size dimension = 0);
         //! \name inspectors
         //@{
         Size size() const { return dimension_; }
@@ -61,9 +61,9 @@ namespace QuantLib {
         //! \name covariance and correlation
         //@{
         //! returns the covariance Matrix
-        Disposable<Matrix> covariance() const;
+        Matrix covariance() const;
         //! returns the correlation Matrix
-        Disposable<Matrix> correlation() const;
+        Matrix correlation() const;
         //@}
         //! \name 1-D inspectors lifted from underlying statistics class
         //@{
@@ -132,8 +132,13 @@ namespace QuantLib {
                        " required, " << std::distance(begin, end) <<
                        " provided");
 
-            quadraticSum_ += weight * outerProduct(begin, end,
-                                                   begin, end);
+            // in place, without the temporary matrix of outerProduct
+            Iterator xi = begin;
+            for (Size i=0; i<dimension_; ++xi, ++i) {
+                Iterator xj = begin;
+                for (Size j=0; j<dimension_; ++xj, ++j)
+                    quadraticSum_[i][j] += weight * ((*xi) * (*xj));
+            }
 
             for (Size i=0; i<dimension_; ++begin, ++i)
                 stats_[i].add(*begin, weight);
@@ -141,7 +146,7 @@ namespace QuantLib {
         }
         //@}
       protected:
-        Size dimension_;
+        Size dimension_ = 0;
         std::vector<statistics_type> stats_;
         mutable std::vector<Real> results_;
         Matrix quadraticSum_;
@@ -157,19 +162,18 @@ namespace QuantLib {
     // inline definitions
 
     template <class Stat>
-    inline GenericSequenceStatistics<Stat>::GenericSequenceStatistics(Size dimension)
-    : dimension_(0) {
+    inline GenericSequenceStatistics<Stat>::GenericSequenceStatistics(Size dimension) {
         reset(dimension);
     }
 
     template <class Stat>
     inline Size GenericSequenceStatistics<Stat>::samples() const {
-        return (stats_.size() == 0) ? 0 : stats_[0].samples();
+        return (stats_.empty()) ? 0 : stats_[0].samples();
     }
 
     template <class Stat>
     inline Real GenericSequenceStatistics<Stat>::weightSum() const {
-        return (stats_.size() == 0) ? 0.0 : stats_[0].weightSum();
+        return (stats_.empty()) ? 0.0 : stats_[0].weightSum();
     }
 
 
@@ -245,7 +249,7 @@ namespace QuantLib {
     }
 
     template <class Stat>
-    Disposable<Matrix> GenericSequenceStatistics<Stat>::covariance() const {
+    Matrix GenericSequenceStatistics<Stat>::covariance() const {
         Real sampleWeight = weightSum();
         QL_REQUIRE(sampleWeight > 0.0,
                    "sampleWeight=0, unsufficient");
@@ -267,7 +271,7 @@ namespace QuantLib {
 
 
     template <class Stat>
-    Disposable<Matrix> GenericSequenceStatistics<Stat>::correlation() const {
+    Matrix GenericSequenceStatistics<Stat>::correlation() const {
         Matrix correlation = covariance();
         Array variances = correlation.diagonal();
         for (Size i=0; i<dimension_; i++){

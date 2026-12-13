@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -21,29 +21,27 @@
 /*! \file lsmbasissystem.cpp
     \brief utility classes for longstaff schwartz early exercise Monte Carlo
 */
-// lsmbasissystem.hpp
 
 #include <ql/math/integrals/gaussianquadratures.hpp>
 #include <ql/methods/montecarlo/lsmbasissystem.hpp>
-#include <ql/functional.hpp>
-#include <set>
 #include <numeric>
+#include <set>
+#include <utility>
 
 namespace QuantLib {
+
     namespace {
 
         // makes typing a little easier
-        typedef std::vector<ext::function<Real(Real)> > VF_R;
-        typedef std::vector<ext::function<Real(Array)> > VF_A;
+        typedef std::vector<std::function<Real(Real)> > VF_R;
+        typedef std::vector<std::function<Real(Array)> > VF_A;
         typedef std::vector<std::vector<Size> > VV;
-        Real (GaussianOrthogonalPolynomial::*ptr_w)(Size, Real) const =
-            &GaussianOrthogonalPolynomial::weightedValue;
 
         // pow(x, order)
         class MonomialFct {
           public:
             explicit MonomialFct(Size order): order_(order) {}
-            inline Real operator()(const Real x) const {
+            Real operator()(const Real x) const {
                 Real ret = 1.0;
                 for(Size i=0; i<order_; ++i)
                     ret *= x;
@@ -57,11 +55,11 @@ namespace QuantLib {
            to create [Array -> Real] functor */
         class MultiDimFct {
           public:
-            explicit MultiDimFct(const VF_R& b): b_(b) {
-                QL_REQUIRE(b_.size()>0, "zero size basis");
+            explicit MultiDimFct(VF_R b) : b_(std::move(b)) {
+                QL_REQUIRE(!b_.empty(), "zero size basis");
             }
-            inline Real operator()(const Array& a) const {
-                #if defined(QL_EXTRA_SAFETY_CHECKS)
+            Real operator()(const Array& a) const {
+                #ifdef QL_EXTRA_SAFETY_CHECKS
                 QL_REQUIRE(b_.size()==a.size(), "wrong argument size");
                 #endif
                 Real ret = b_[0](a[0]);
@@ -75,27 +73,28 @@ namespace QuantLib {
 
         // check size and order of tuples
         void check_tuples(const VV& v, Size dim, Size order) {
-            for(Size i=0; i<v.size(); ++i) {
-                QL_REQUIRE(dim==v[i].size(), "wrong tuple size");
-                QL_REQUIRE(order==std::accumulate(v[i].begin(), v[i].end(), 0u),
-                    "wrong tuple order");
+            for (const auto& i : v) {
+                QL_REQUIRE(dim == i.size(), "wrong tuple size");
+                QL_REQUIRE(order == std::accumulate(i.begin(), i.end(), 0UL), "wrong tuple order");
             }
         }
 
         // build order N+1 tuples from order N tuples
         VV next_order_tuples(const VV& v) {
-            const Size order = std::accumulate(v[0].begin(), v[0].end(), 0u);
+            const Size order = std::accumulate(v[0].begin(), v[0].end(), 0UL);
             const Size dim = v[0].size();
 
             check_tuples(v, dim, order);
 
             // the set of unique tuples
             std::set<std::vector<Size> > tuples;
+            // Keep the temporary outside the loops so assignments can reuse its allocation.
+            // cppcheck-suppress variableScope
             std::vector<Size> x;
             for(Size i=0; i<dim; ++i) {
                 // increase i-th value in every tuple by 1
-                for(Size j=0; j<v.size(); ++j) {
-                    x = v[j];
+                for (const auto& j : v) {
+                    x = j;
                     x[i] += 1;
                     tuples.insert(x);
                 }
@@ -104,35 +103,53 @@ namespace QuantLib {
             VV ret(tuples.begin(), tuples.end());
             return ret;
         }
+
     } 
 
     // LsmBasisSystem static methods
 
-    VF_R LsmBasisSystem::pathBasisSystem(Size order, PolynomType polyType) {
-        using namespace ext::placeholders;
+    VF_R LsmBasisSystem::pathBasisSystem(Size order, PolynomialType type) {
         VF_R ret(order+1);
         for (Size i=0; i<=order; ++i) {
-            switch (polyType) {
+            switch (type) {
               case Monomial:
                 ret[i] = MonomialFct(i);
                 break;
               case Laguerre:
-                ret[i] = ext::bind(ptr_w, GaussLaguerrePolynomial(), i, _1);
+                {
+                  GaussLaguerrePolynomial p;
+                  ret[i] = [=](Real x){ return p.weightedValue(i, x); };
+                }
                 break;
               case Hermite:
-                ret[i] = ext::bind(ptr_w, GaussHermitePolynomial(), i, _1);
+                {
+                  GaussHermitePolynomial p;
+                  ret[i] = [=](Real x){ return p.weightedValue(i, x); };
+                }
                 break;
               case Hyperbolic:
-                ret[i] = ext::bind(ptr_w, GaussHyperbolicPolynomial(), i, _1);
+                {
+                  GaussHyperbolicPolynomial p;
+                  ret[i] = [=](Real x){ return p.weightedValue(i, x); };
+                }
                 break;
               case Legendre:
-                ret[i] = ext::bind(ptr_w, GaussLegendrePolynomial(), i, _1);
+                {
+                  GaussLegendrePolynomial p;
+                  ret[i] = [=](Real x){ return p.weightedValue(i, x); };
+                }
                 break;
               case Chebyshev:
-                ret[i] = ext::bind(ptr_w, GaussChebyshevPolynomial(), i, _1);
+                {
+                  GaussChebyshevPolynomial p;
+                  ret[i] = [=](Real x){ return p.weightedValue(i, x); };
+                }
                 break;
               case Chebyshev2nd:
-                ret[i] = ext::bind(ptr_w,GaussChebyshev2ndPolynomial(),i, _1);
+                {
+                  GaussChebyshev2ndPolynomial p;
+                  ret[i] = [=](Real x){ return p.weightedValue(i, x); };
+                }
                 break;
               default:
                 QL_FAIL("unknown regression type");
@@ -142,14 +159,14 @@ namespace QuantLib {
     }
 
     VF_A LsmBasisSystem::multiPathBasisSystem(Size dim, Size order,
-                                              PolynomType polyType) {
+                                              PolynomialType type) {
         QL_REQUIRE(dim>0, "zero dimension");
         // get single factor basis
-        VF_R pathBasis = pathBasisSystem(order, polyType);
+        VF_R pathBasis = pathBasisSystem(order, type);
         VF_A ret;
         // 0-th order term
         VF_R term(dim, pathBasis[0]);
-        ret.push_back(MultiDimFct(term));
+        ret.emplace_back(MultiDimFct(term));
         // start with all 0 tuple
         VV tuples(1, std::vector<Size>(dim));
         // add multi-factor terms
@@ -157,12 +174,13 @@ namespace QuantLib {
             tuples = next_order_tuples(tuples);
             // now we have all tuples of order i
             // for each tuple add the corresponding term
-            for(Size j=0; j<tuples.size(); ++j) {
+            for (auto& tuple : tuples) {
                 for(Size k=0; k<dim; ++k)
-                    term[k] = pathBasis[tuples[j][k]];
-                ret.push_back(MultiDimFct(term));
+                    term[k] = pathBasis[tuple[k]];
+                ret.emplace_back(MultiDimFct(term));
             }
         }
         return ret;
     }
+
 }

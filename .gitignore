@@ -1,4 +1,5 @@
 # Compilation artifacts
+__pycache__/
 configure
 quantlib-config
 libtool
@@ -17,10 +18,12 @@ quantlib.elc
 quantlib.pc
 QuantLib.spec
 CMakeCache.txt
+CMakeUserPresets.json
 Docs/.time-stamp
 Docs/.time-stamp-html
 Docs/.time-stamp-online
 Docs/.time-stamp-man
+Docs/LICENSE.TXT
 Docs/reference-*/
 Docs/html/
 Docs/man/
@@ -28,11 +31,11 @@ Examples/*/bin/
 Examples/*/build/
 Examples/*/*.trs
 build/
+install/
 lib/
 test-suite/bin/QuantLib-test-suite-*.manifest
 test-suite/build/
 test-suite/*.trs
-.vs/
 
 # Build outputs
 **/x64/Debug
@@ -42,17 +45,11 @@ test-suite/*.trs
 **/bin/*.xml
 **/bin/*.manifest
 
-# CLion
-.idea
-cmake-build-debug
-
-# Visual Studio Code
-.vscode
-
 # Artifacts created in multiple directories
 Makefile
 Makefile.in
 unity.cpp
+unity_*.cpp
 testCaseCollection.xml
 .deps
 .libs
@@ -82,7 +79,9 @@ testCaseCollection.xml
 *.ipch
 CMakeFiles
 *.cmake
+!cmake/*.cmake
 TAGS
+.dirstamp
 
 # Outputs
 Examples/BasketLosses/BasketLosses
@@ -111,4 +110,20 @@ test-suite/bin/*.lib
 test-suite/bin/*.pdb
 test-suite/.unit_test_profile.txt
 
+# IDEs
+.vs
+.vscode
+.idea
+cmake-build-*
+nbproject
+.cproject
 
+# User customizations
+.dir-locals.el
+Build.props
+Directory.Build.props
+
+# clangd index cache and compilation database symlink
+# (generated via CMAKE_EXPORT_COMPILE_COMMANDS=ON)
+.cache/
+compile_commands.json

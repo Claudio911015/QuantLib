@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -42,9 +42,10 @@ namespace QuantLib {
     class ForwardPerformanceVanillaEngine
         : public ForwardVanillaEngine<Engine> {
       public:
-        ForwardPerformanceVanillaEngine(
+        explicit ForwardPerformanceVanillaEngine(
                     const ext::shared_ptr<GeneralizedBlackScholesProcess>&);
-        void calculate() const;
+        void calculate() const override;
+
       protected:
         void getOriginalResults() const;
     };
@@ -83,10 +84,13 @@ namespace QuantLib {
         this->results_.theta = this->process_->riskFreeRate()->
             zeroRate(this->arguments_.resetDate, rfdc, Continuous, NoFrequency)
             * this->results_.value;
-        this->results_.vega = discR * this->originalResults_->vega;
-        this->results_.rho = - resetTime * this->results_.value +
-            discR * this->originalResults_->rho;
-        this->results_.dividendRho = discR * this->originalResults_->dividendRho;
+        if (this->originalResults_->vega != Null<Real>())
+            this->results_.vega = discR * this->originalResults_->vega;
+        if (this->originalResults_->rho != Null<Real>())
+            this->results_.rho =
+                -resetTime * this->results_.value + discR * this->originalResults_->rho;
+        if (this->originalResults_->dividendRho != Null<Real>())
+            this->results_.dividendRho = discR * this->originalResults_->dividendRho;
     }
 
 }

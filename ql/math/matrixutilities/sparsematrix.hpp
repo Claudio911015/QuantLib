@@ -10,7 +10,7 @@ QuantLib is free software: you can redistribute it and/or modify it
 under the terms of the QuantLib license.  You should have received a
 copy of the license along with this program; if not, please email
 <quantlib-dev@lists.sf.net>. The license is also available online at
-<http://quantlib.org/license.shtml>.
+<https://www.quantlib.org/license.shtml>.
 
 This program is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -25,25 +25,12 @@ FOR A PARTICULAR PURPOSE.  See the license for more details.
 #define quantlib_sparse_matrix_hpp
 
 #include <ql/qldefines.hpp>
-
-#if !defined(QL_NO_UBLAS_SUPPORT)
-
 #include <ql/math/array.hpp>
 
-#if defined(QL_PATCH_MSVC)
+#ifdef QL_PATCH_MSVC
 #pragma warning(push)
 #pragma warning(disable:4180)
 #pragma warning(disable:4127)
-#endif
-
-#if defined(__clang__) && BOOST_VERSION > 105300
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-function"
-#endif
-
-#if defined(__GNUC__) && (((__GNUC__ == 4) && (__GNUC_MINOR__ >= 8)) || (__GNUC__ > 4))
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-local-typedefs"
 #endif
 
 #if BOOST_VERSION == 106400
@@ -52,25 +39,22 @@ FOR A PARTICULAR PURPOSE.  See the license for more details.
 
 #include <boost/numeric/ublas/matrix_sparse.hpp>
 
-#if defined(QL_PATCH_MSVC)
+#ifdef QL_PATCH_MSVC
 #pragma warning(pop)
 #endif
 
-#if defined(__clang__) && BOOST_VERSION > 105300
-#pragma clang diagnostic pop
-#endif
-
-#if defined(__GNUC__) && (((__GNUC__ == 4) && (__GNUC_MINOR__ >= 8)) || (__GNUC__ > 4))
-#pragma GCC diagnostic pop
-#endif
-
 namespace QuantLib {
-    typedef boost::numeric::ublas::compressed_matrix<Real> SparseMatrix;
-    typedef boost::numeric::ublas::matrix_reference<SparseMatrix>
-        SparseMatrixReference;
 
-    inline Disposable<Array> prod(const SparseMatrix& A, const Array& x) {
-        Array b(x.size(), 0.0);
+    typedef boost::numeric::ublas::compressed_matrix<Real> SparseMatrix;
+    typedef boost::numeric::ublas::matrix_reference<SparseMatrix> SparseMatrixReference;
+
+    inline Array prod(const SparseMatrix& A, const Array& x) {
+        QL_REQUIRE(x.size() == A.size2(),
+                   "vectors and sparse matrices with different sizes ("
+                   << x.size() << ", " << A.size1() << "x" << A.size2() <<
+                   ") cannot be multiplied");
+
+        Array b(A.size1(), 0.0);
 
         for (Size i=0; i < A.filled1()-1; ++i) {
             const Size begin = A.index1_data()[i];
@@ -86,5 +70,4 @@ namespace QuantLib {
     }
 }
 
-#endif
 #endif

@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -20,6 +20,8 @@
 
 #include <ql/math/optimization/differentialevolution.hpp>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace QuantLib {
 
@@ -45,17 +47,85 @@ namespace QuantLib {
 
     EndCriteria::Type DifferentialEvolution::minimize(Problem& p, const EndCriteria& endCriteria) {
         EndCriteria::Type ecType;
+        p.reset();
 
-        upperBound_ = p.constraint().upperBound(p.currentValue());
-        lowerBound_ = p.constraint().lowerBound(p.currentValue());
-        currGenSizeWeights_ = Array(configuration().populationMembers,
-                                    configuration().stepsizeWeight);
+        if (configuration().upperBound.empty()) {
+            upperBound_ = p.constraint().upperBound(p.currentValue());
+        } else {
+            QL_REQUIRE(configuration().upperBound.size() == p.currentValue().size(),
+                       "wrong upper bound size in differential evolution configuration");
+            upperBound_ = configuration().upperBound;
+        }
+        if (configuration().lowerBound.empty()) {
+            lowerBound_ = p.constraint().lowerBound(p.currentValue());
+        } else {
+            QL_REQUIRE(configuration().lowerBound.size() == p.currentValue().size(),
+                       "wrong lower bound size in differential evolution configuration");
+            lowerBound_ = configuration().lowerBound;
+        }
+        // fillInitialPopulation() is the only place these bounds are used to
+        // compute a new value from scratch (l*(1-r)+u*r); it never runs when
+        // a population is supplied explicitly. The only other reader is
+        // crossover()'s applyBounds clip, which reads the bounds only in a
+        // reflection step (bound + rng()*(mirror-bound)) that is entered
+        // solely when a population member is already > upperBound_ or
+        // < lowerBound_ -- against a sentinel-sized bound, that only
+        // happens once a member is already non-finite, a state no bounds
+        // check on a *finite* configuration can prevent anyway. So once a
+        // population is user-supplied, these bounds are genuinely
+        // load-bearing (can overflow a well-behaved run) only in
+        // fillInitialPopulation -- skip the check whenever one was
+        // supplied, regardless of applyBounds, so withInitialPopulation()+
+        // NoConstraint keeps working either way (its bounds are computed
+        // but never used in arithmetic that can overflow).
+        if (!configuration().initialPopulation.empty()) {
+            // once a population is supplied, the only remaining reader
+            // (crossover()'s clip) can only overflow via a member that's
+            // already non-finite -- not something a bounds check prevents
+        } else {
+            Real maxBound = std::numeric_limits<Real>::max();
+            for (Size i = 0; i < lowerBound_.size(); ++i) {
+                // Constraint::Impl's base-class default bounds (inherited by
+                // NoConstraint, and used as the one-sided default by e.g.
+                // PositiveConstraint's upper bound) are exactly
+                // +-numeric_limits<Real>::max(), used throughout this codebase
+                // as the "no bound provided" sentinel. That sentinel is itself
+                // a finite double, so neither isfinite(bound) nor
+                // isfinite(upper-lower) can detect it (max()-0.0 is also
+                // finite) -- the span only overflows to +inf in the symmetric
+                // +-max() case, so a span-based check cannot catch the
+                // one-sided sentinel. Reject the sentinel value directly on
+                // either bound instead.
+                QL_REQUIRE(lowerBound_[i] > -maxBound && upperBound_[i] < maxBound,
+                    "DifferentialEvolution needs finite bounds to initialize "
+                    "its population, but dimension " << i << " has no bound "
+                    "(" << lowerBound_[i] << ", " << upperBound_[i] << ") -- "
+                    "the problem's constraint (e.g. NoConstraint, or a "
+                    "one-sided constraint like PositiveConstraint) does not "
+                    "provide one; supply explicit, finite bounds via "
+                    "DifferentialEvolution::Configuration::withLowerBound()/"
+                    "withUpperBound()");
+            }
+        }
+        currGenSizeWeights_ =
+            Array(configuration().populationMembers, configuration().stepsizeWeight);
         currGenCrossover_ = Array(configuration().populationMembers,
                                   configuration().crossoverProbability);
 
-        std::vector<Candidate> population(configuration().populationMembers,
-                                          Candidate(p.currentValue().size()));
-        fillInitialPopulation(population, p);
+        std::vector<Candidate> population;
+        if (!configuration().initialPopulation.empty()) {
+            population.resize(configuration().initialPopulation.size());
+            for (Size i = 0; i < population.size(); ++i) {
+                population[i].values = configuration().initialPopulation[i];
+                QL_REQUIRE(population[i].values.size() == p.currentValue().size(),
+                           "wrong values size in initial population");
+                population[i].cost = p.costFunction().value(population[i].values);
+            }
+        } else {
+            population = std::vector<Candidate>(configuration().populationMembers,
+                                                Candidate(p.currentValue().size()));
+            fillInitialPopulation(population, p);
+        }
 
         std::partial_sort(population.begin(), population.begin() + 1, population.end(),
                           sort_by_cost());
@@ -65,7 +135,7 @@ namespace QuantLib {
 
         // main loop - calculate consecutive emerging populations
         while (!endCriteria.checkMaxIterations(iteration++, ecType)) {
-            calculateNextGeneration(population, p.costFunction());
+            calculateNextGeneration(population, p);
             std::partial_sort(population.begin(), population.begin() + 1, population.end(),
                               sort_by_cost());
             if (population.front().cost < bestMemberEver_.cost)
@@ -83,7 +153,7 @@ namespace QuantLib {
 
     void DifferentialEvolution::calculateNextGeneration(
                                      std::vector<Candidate>& population,
-                                     const CostFunction& costFunction) const {
+                                     Problem& p) const {
 
         std::vector<Candidate> mirrorPopulation;
         std::vector<Candidate> oldPopulation = population;
@@ -113,8 +183,8 @@ namespace QuantLib {
               Array jitter(population[0].values.size(), 0.0);
 
               for (Size popIter = 0; popIter < population.size(); popIter++) {
-                  for (Size jitterIter = 0; jitterIter < jitter.size(); jitterIter++) {
-                      jitter[jitterIter] = rng_.nextReal();
+                  for (Real& jitterIter : jitter) {
+                      jitterIter = rng_.nextReal();
                   }
                   population[popIter].values = bestMemberEver_.values
                       + (shuffledPop1[popIter].values - population[popIter].values)
@@ -149,9 +219,9 @@ namespace QuantLib {
               randomize(population.begin(), population.end(), rng_);
               mirrorPopulation = shuffledPop1;
               Array FWeight = Array(population.front().values.size(), 0.0);
-              for (Size fwIter = 0; fwIter < FWeight.size(); fwIter++)
-                  FWeight[fwIter] = (1.0 - configuration().stepsizeWeight)
-                      * rng_.nextReal() + configuration().stepsizeWeight;
+              for (Real& fwIter : FWeight)
+                  fwIter = (1.0 - configuration().stepsizeWeight) * rng_.nextReal() +
+                           configuration().stepsizeWeight;
               for (Size popIter = 0; popIter < population.size(); popIter++) {
                   population[popIter].values = population[popIter].values
                       + FWeight * (shuffledPop1[popIter].values - shuffledPop2[popIter].values);
@@ -228,8 +298,7 @@ namespace QuantLib {
                     << Integer(configuration().strategy) << ")");
         }
         // in order to avoid unnecessary copying we use the same population object for mutants
-        crossover(oldPopulation, population, population, mirrorPopulation,
-                  costFunction);
+        crossover(oldPopulation, population, population, mirrorPopulation, p);
     }
 
     void DifferentialEvolution::crossover(
@@ -237,7 +306,7 @@ namespace QuantLib {
                                std::vector<Candidate>& population,
                                const std::vector<Candidate>& mutantPopulation,
                                const std::vector<Candidate>& mirrorPopulation,
-                               const CostFunction& costFunction) const {
+                               Problem& p) const {
 
         if (configuration().crossoverIsAdaptive) {
             adaptCrossover();
@@ -271,10 +340,13 @@ namespace QuantLib {
             }
             // evaluate objective function as soon as possible to avoid unnecessary loops
             try {
-                population[popIter].cost = costFunction.value(population[popIter].values);
+                population[popIter].cost = p.value(population[popIter].values);
             } catch (Error&) {
                 population[popIter].cost = QL_MAX_REAL;
             }
+            if (!std::isfinite(population[popIter].cost))
+                population[popIter].cost = QL_MAX_REAL;
+
         }
     }
 
@@ -334,17 +406,17 @@ namespace QuantLib {
          // [=tau1] A Comparative Study on Numerical Benchmark
          // Problems." page 649 for reference
         Real sizeWeightChangeProb = 0.1;
-        for (Size coIter = 0;coIter < currGenSizeWeights_.size(); coIter++){
+        for (Real& currGenSizeWeight : currGenSizeWeights_) {
             if (rng_.nextReal() < sizeWeightChangeProb)
-                currGenSizeWeights_[coIter] = sizeWeightLowerBound + rng_.nextReal() * sizeWeightUpperBound;
+                currGenSizeWeight = sizeWeightLowerBound + rng_.nextReal() * sizeWeightUpperBound;
         }
     }
 
     void DifferentialEvolution::adaptCrossover() const {
         Real crossoverChangeProb = 0.1; // [=tau2]
-        for (Size coIter = 0;coIter < currGenCrossover_.size(); coIter++){
+        for (Real& coIter : currGenCrossover_) {
             if (rng_.nextReal() < crossoverChangeProb)
-                currGenCrossover_[coIter] = rng_.nextReal();
+                coIter = rng_.nextReal();
         }
     }
 
@@ -359,11 +431,18 @@ namespace QuantLib {
         for (Size j = 1; j < population.size(); ++j) {
             for (Size i = 0; i < p.currentValue().size(); ++i) {
                 Real l = lowerBound_[i], u = upperBound_[i];
-                population[j].values[i] = l + (u-l)*rng_.nextReal();
+                // interpolate as a convex combination rather than l+(u-l)*r:
+                // under an unconstrained dimension (NoConstraint's default
+                // bounds are +-DBL_MAX) u-l overflows to +inf, turning every
+                // random candidate into +inf (or, were the draw ever exactly
+                // 0, inf*0 = NaN)
+                Real r = rng_.nextReal();
+                population[j].values[i] = l*(1.0-r) + u*r;
             }
             population[j].cost = p.costFunction().value(population[j].values);
+            if (!std::isfinite(population[j].cost))
+                population[j].cost = QL_MAX_REAL;
         }
     }
 
 }
-

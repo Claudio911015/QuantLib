@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -25,7 +25,7 @@ namespace QuantLib {
 
     HongKong::HongKong(Market m) {
         // all calendar instances share the same implementation instance
-        static ext::shared_ptr<Calendar::Impl> impl(new HongKong::HkexImpl);
+        static auto impl = ext::make_shared<HongKong::HkexImpl>();
         switch (m) {
           case HKEx:
             impl_ = impl;
@@ -61,6 +61,8 @@ namespace QuantLib {
             || (d == 25 && m == December)
             // Boxing Day
             || (d == 26 && m == December)
+            // December 27th, when Christmas falls on a weekend
+            || (d == 27 && (w == Monday || w == Tuesday) && m == December)
             )
             return false;
 
@@ -186,9 +188,7 @@ namespace QuantLib {
                 // Mid-autumn festival
                 || (d == 13 && m == September)
                 // Chung Yeung festival
-                || (d == 5 && m == October)
-                // Second day after Christmas
-                || (d == 27 && m == December))
+                || (d == 5 && m == October))
             return false;
         }
 
@@ -197,10 +197,8 @@ namespace QuantLib {
                 (d >= 23 && d <= 25 && m == January)
                 // Ching Ming Festival
                 || (d == 4 && m == April)
-                // Buddha's birthday
-                || (d == 10 && m == May)
-                // Mid-autumn festival
-                || (d == 1 && m == October)
+                // Mid-autumn festival (moved, since the day following it is National Day)
+                || (d == 2 && m == October)
                 // Chung Yeung festival
                 || (d == 23 && m == October))
             return false;
@@ -245,6 +243,9 @@ namespace QuantLib {
                 || (d == 25 && m == May)
                 // Tuen Ng festival
                 || (d == 20 && m == June)
+                // The 70th anniversary day of the victory of the Chinese 
+                // people's war of resistance against Japanese aggression
+                || (d == 3 && m == September)
                 // Mid-autumn festival
                 || (d == 28 && m == September)
                 // Chung Yeung festival
@@ -262,9 +263,7 @@ namespace QuantLib {
                 // Mid-autumn festival
                 || (d == 16 && m == September)
                 // Chung Yeung festival
-                || (d == 10 && m == October)
-                // Second day after Christmas
-                || (d == 27 && m == December))
+                || (d == 10 && m == October))
                 return false;
         }
 
@@ -303,6 +302,8 @@ namespace QuantLib {
                ((d >= 5 && d <= 7) && m == February)
                // Ching Ming Festival
                || (d == 5 && m == April)
+               // Buddha's birthday
+               || (d == 13 && m == May)
                // Tuen Ng festival
                || (d == 7 && m == June)
                // Chung Yeung festival
@@ -324,6 +325,124 @@ namespace QuantLib {
                // Chung Yeung festival
                || (d == 26 && m == October))
                return false;
+        }
+
+        // data from https://www.hkex.com.hk/-/media/hkex-market/services/circulars-and-notices/participant-and-members-circulars/sehk/2020/ce_sehk_ct_038_2020.pdf
+        if (y == 2021)
+        {
+            if (// Lunar New Year
+                ((d == 12 || d == 15) && m == February)
+                // Ching Ming Festival
+                || (d == 5 && m == April)
+                // The day following Easter Monday
+                || (d == 6 && m == April)
+                // Buddha's birthday
+                || (d == 19 && m == May)
+                // Tuen Ng festival
+                || (d == 14 && m == June)
+                // Mid-autumn festival
+                || (d == 22 && m == September)
+                // Chung Yeung festival
+                || (d == 14 && m == October))
+                return false;
+        }
+
+        // data from https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2021/ce_SEHK_CT_082_2021.pdf
+        if (y == 2022)
+        {
+            if (// Lunar New Year
+                ((d >= 1 && d <= 3) && m == February)
+                // Ching Ming Festival
+                || (d == 5 && m == April)
+                // Buddha's birthday
+                || (d == 9 && m == May)
+                // Tuen Ng festival
+                || (d == 3 && m == June)
+                // Mid-autumn festival
+                || (d == 12 && m == September)
+                // Chung Yeung festival
+                || (d == 4 && m == October))
+                return false;
+        }
+
+        // data from https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2022/ce_SEHK_CT_058_2022.pdf
+        if (y == 2023)
+        {
+            if (// Lunar New Year
+                ((d >= 23 && d <= 25) && m == January)
+                // Ching Ming Festival
+                || (d == 5 && m == April)
+                // Buddha's birthday
+                || (d == 26 && m == May)
+                // Tuen Ng festival
+                || (d == 22 && m == June)
+                // Chung Yeung festival
+                || (d == 23 && m == October))
+                return false;
+        }
+
+        // data from https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2023/ce_SEHK_CT_079_2023.pdf
+        if (y == 2024) {
+            if (// Lunar New Year
+                ((d == 12 || d == 13) && m == February)
+                // Ching Ming Festival
+                || (d == 4 && m == April)
+                // Buddha's birthday
+                || (d == 15 && m == May)
+                // Tuen Ng festival
+                || (d == 10 && m == June)
+                // Mid-autumn festival
+                || (d == 18 && m == September)
+                // Chung Yeung festival
+                || (d == 11 && m == October))
+                return false;
+        }
+
+        // data from https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2024/ce_SEHK_CT_063_2024.pdf
+        if (y == 2025) {
+            if (// Lunar New Year
+                ((d >= 29 && d <= 31) && m == January)
+                // Ching Ming Festival
+                || (d == 4 && m == April)
+                // Buddha's birthday
+                || (d == 5 && m == May)
+                // Mid-autumn festival
+                || (d == 7 && m == October)
+                // Chung Yeung festival
+                || (d == 29 && m == October))
+                return false;
+        }
+
+        // data from https://www.gov.hk/en/about/abouthk/holiday/2026.htm
+        if (y == 2026) {
+            if (// Lunar New Year
+                ((d >= 17 && d <= 19) && m == February)
+                // The day following Easter Monday
+                || (d == 7 && m == April)
+                // Buddha's birthday
+                || (d == 25 && m == May)
+                // Tuen Ng festival
+                || (d == 19 && m == June)
+                // Chung Yeung festival
+                || (d == 19 && m == October))
+                return false;
+        }
+
+        // data from https://www.gov.hk/en/about/abouthk/holiday/2027.htm
+        if (y == 2027) {
+            if (// Lunar New Year
+                ((d == 8 || d == 9) && m == February)
+                // Ching Ming Festival
+                || (d == 5 && m == April)
+                // Buddha's birthday
+                || (d == 13 && m == May)
+                // Tuen Ng festival
+                || (d == 9 && m == June)
+                // Mid-autumn festival
+                || (d == 16 && m == September)
+                // Chung Yeung festival
+                || (d == 8 && m == October))
+                return false;
         }
 
         return true;

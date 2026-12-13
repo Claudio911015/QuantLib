@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -21,15 +21,15 @@
 /*! \file stochasticcollationcdf.cpp
 */
 
-#include <ql/mathconstants.hpp>
 #include <ql/math/integrals/gaussianquadratures.hpp>
 #include <ql/math/randomnumbers/stochasticcollocationinvcdf.hpp>
+#include <ql/mathconstants.hpp>
 
 namespace QuantLib {
 
     namespace {
-        Disposable<Array> g(Real sigma, const Array& x,
-                            const ext::function<Real(Real)>& invCDF) {
+        Array g(Real sigma, const Array& x,
+                const std::function<Real(Real)>& invCDF) {
 
             Array y(x.size());
             const CumulativeNormalDistribution normalCDF;
@@ -43,13 +43,13 @@ namespace QuantLib {
     }
 
     StochasticCollocationInvCDF::StochasticCollocationInvCDF(
-        const ext::function<Real(Real)>& invCDF,
+        const std::function<Real(Real)>& invCDF,
         Size lagrangeOrder, Real pMax, Real pMin)
     : x_(M_SQRT2*GaussHermiteIntegration(lagrangeOrder).x()),
       sigma_( (pMax != Null<Real>())
               ? x_.back() / InverseCumulativeNormal()(pMax)
               : (pMin != Null<Real>())
-                  ? x_.front() / InverseCumulativeNormal()(pMin)
+                  ? Real(x_.front() / InverseCumulativeNormal()(pMin))
                   : 1.0),
       y_(g(sigma_, x_, invCDF)),
       interpl_(x_.begin(), x_.end(), y_.begin()) {

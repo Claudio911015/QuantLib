@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -27,6 +27,7 @@
 
 #include <ql/time/businessdayconvention.hpp>
 #include <ql/instruments/swaption.hpp>
+#include <ql/optional.hpp>
 
 namespace QuantLib {
 
@@ -43,11 +44,11 @@ namespace QuantLib {
     */
     class MakeSwaption {
       public:
-        MakeSwaption(const ext::shared_ptr<SwapIndex>& swapIndex,
+        MakeSwaption(ext::shared_ptr<SwapIndex> swapIndex,
                      const Period& optionTenor,
                      Rate strike = Null<Rate>());
 
-        MakeSwaption(const ext::shared_ptr<SwapIndex>& swapIndex,
+        MakeSwaption(ext::shared_ptr<SwapIndex> swapIndex,
                      const Date& fixingDate,
                      Rate strike = Null<Rate>());
 
@@ -59,7 +60,10 @@ namespace QuantLib {
         MakeSwaption& withSettlementMethod(Settlement::Method settlementMethod);
         MakeSwaption& withOptionConvention(BusinessDayConvention bdc);
         MakeSwaption& withExerciseDate(const Date&);
-        MakeSwaption& withUnderlyingType(const VanillaSwap::Type type);
+        MakeSwaption& withExerciseCalendar(const Calendar&);
+        MakeSwaption& withUnderlyingType(Swap::Type type);
+        MakeSwaption& withIndexedCoupons(const std::optional<bool>& b = true);
+        MakeSwaption& withAtParCoupons(bool b = true);
 
         MakeSwaption& withPricingEngine(
                               const ext::shared_ptr<PricingEngine>& engine);
@@ -67,17 +71,19 @@ namespace QuantLib {
         ext::shared_ptr<SwapIndex> swapIndex_;
         Settlement::Type delivery_;
         Settlement::Method settlementMethod_;
-        mutable ext::shared_ptr<VanillaSwap> underlyingSwap_;
+        mutable ext::shared_ptr<FixedVsFloatingSwap> underlyingSwap_;
 
         Period optionTenor_;
         BusinessDayConvention optionConvention_;
         mutable Date fixingDate_;
         Date exerciseDate_;
+        Calendar exerciseCalendar_;
         mutable ext::shared_ptr<Exercise> exercise_;
 
         Rate strike_;
-        VanillaSwap::Type underlyingType_;
+        Swap::Type underlyingType_;
         Real nominal_;
+        std::optional<bool> useIndexedCoupons_;
 
         ext::shared_ptr<PricingEngine> engine_;
     };

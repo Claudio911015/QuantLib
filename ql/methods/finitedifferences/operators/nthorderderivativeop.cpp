@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -20,9 +20,6 @@
 /*! \file NthOrderDerivativeOp.cpp
     \brief n-th order derivative linear operator
 */
-
-#include <ql/qldefines.hpp>
-#ifndef QL_NO_UBLAS_SUPPORT
 
 #include <ql/methods/finitedifferences/operators/fdmlinearoplayout.hpp>
 #include <ql/methods/finitedifferences/operators/numericaldifferentiation.hpp>
@@ -40,14 +37,11 @@ namespace QuantLib {
         const Integer hPoints = nPoints/2;
         const bool isEven = (nPoints == 2*hPoints);
 
-        const ext::shared_ptr<FdmLinearOpLayout> layout = mesher->layout();
-        const FdmLinearOpIterator endIter = layout->end();
-
         Array xValues = mesher->locations(direction);
         std::set<Real> tmp(xValues.begin(), xValues.end());
         xValues = Array(tmp.begin(), tmp.end()); //unique vector
 
-        const Integer nx(layout->dim()[direction]);
+        const Integer nx(mesher->layout()->dim()[direction]);
 
         QL_REQUIRE(Integer(xValues.size()) == nx,
             "inconsistent set of grid values in direction " << direction);
@@ -56,12 +50,12 @@ namespace QuantLib {
              "inconsistent number of points");
 
         Array xOffsets(nPoints);
-        const ext::function<Real(Real)> emptyFct;
+        const std::function<Real(Real)> emptyFct;
 
-        for (FdmLinearOpIterator iter = layout->begin(); iter!=endIter; ++iter) {
-            const Integer ix = Integer(iter.coordinates()[direction]);
+        for (const auto& iter : *mesher->layout()) {
+            const auto ix = Integer(iter.coordinates()[direction]);
             const Integer offset = std::max(0, hPoints - ix)
-                - std::max(0, hPoints - (nx-((isEven)? 0 : 1) - ix));
+                - std::max(0, hPoints - (nx-(isEven? 0 : 1) - ix));
 
             const Integer ilx = ix - hPoints + offset;
 
@@ -75,24 +69,21 @@ namespace QuantLib {
 
             const Size i = iter.index();
             for (Integer j=0; j < nPoints; ++j) {
-                const Size k = layout->neighbourhood(iter, direction, ilx - ix + j);
+                const Size k = mesher->layout()->neighbourhood(iter, direction, ilx - ix + j);
 
                 m_(i, k) = weights[j];
             }
         }
     }
 
-    Disposable<NthOrderDerivativeOp::array_type>
-    NthOrderDerivativeOp::apply(const array_type& r) const {
+    NthOrderDerivativeOp::array_type NthOrderDerivativeOp::apply(const array_type& r) const {
         return prod(m_, r);
     }
 
 
-    Disposable<SparseMatrix> NthOrderDerivativeOp::toMatrix() const {
-        SparseMatrix tmp(m_);
-        return tmp;
+    SparseMatrix NthOrderDerivativeOp::toMatrix() const {
+        return m_;
     }
 
 }
 
-#endif

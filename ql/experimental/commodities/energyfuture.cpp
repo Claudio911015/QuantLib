@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,28 +11,28 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/experimental/commodities/energyfuture.hpp>
 #include <ql/experimental/commodities/commoditysettings.hpp>
+#include <ql/experimental/commodities/energyfuture.hpp>
 #include <ql/settings.hpp>
+#include <utility>
 
 namespace QuantLib {
 
-    EnergyFuture::EnergyFuture(
-                      Integer buySell, const Quantity& quantity,
-                      const CommodityUnitCost& tradePrice,
-                      const ext::shared_ptr<CommodityIndex>& index,
-                      const CommodityType& commodityType,
-                      const ext::shared_ptr<SecondaryCosts>& secondaryCosts)
-    : EnergyCommodity(commodityType, secondaryCosts),
-      buySell_(buySell), quantity_(quantity), tradePrice_(tradePrice),
-      index_(index) {
+    EnergyFuture::EnergyFuture(Integer buySell,
+                               Quantity quantity,
+                               CommodityUnitCost tradePrice,
+                               ext::shared_ptr<CommodityIndex> index,
+                               const CommodityType& commodityType,
+                               const ext::shared_ptr<SecondaryCosts>& secondaryCosts)
+    : EnergyCommodity(commodityType, secondaryCosts), buySell_(buySell),
+      quantity_(std::move(quantity)), tradePrice_(std::move(tradePrice)), index_(std::move(index)) {
         registerWith(Settings::instance().evaluationDate());
         registerWith(index_);
     }
@@ -51,19 +52,20 @@ namespace QuantLib {
         const UnitOfMeasure baseUnitOfMeasure =
             CommoditySettings::instance().unitOfMeasure();
 
+        // Convert the quantity to the base unit.
         Real quantityUomConversionFactor =
             calculateUomConversionFactor(
                            quantity_.commodityType(),
-                           baseUnitOfMeasure,
-                           quantity_.unitOfMeasure()) * index_->lotQuantity();
+                           quantity_.unitOfMeasure(),
+                           baseUnitOfMeasure) * index_->lotQuantity();
         Real indexUomConversionFactor =
-            calculateUomConversionFactor(index_->commodityType(),
-                                         index_->unitOfMeasure(),
-                                         baseUnitOfMeasure);
+            calculateUomPriceConversionFactor(index_->commodityType(),
+                                              index_->unitOfMeasure(),
+                                              baseUnitOfMeasure);
         Real tradePriceUomConversionFactor =
-            calculateUomConversionFactor(quantity_.commodityType(),
-                                         tradePrice_.unitOfMeasure(),
-                                         baseUnitOfMeasure);
+            calculateUomPriceConversionFactor(quantity_.commodityType(),
+                                              tradePrice_.unitOfMeasure(),
+                                              baseUnitOfMeasure);
 
         Real tradePriceFxConversionFactor =
             calculateFxConversionFactor(tradePrice_.amount().currency(),
@@ -76,7 +78,7 @@ namespace QuantLib {
 
         Date lastQuoteDate = index_->lastQuoteDate();
         if (lastQuoteDate >= evaluationDate - 1) {
-            quoteValue = index_->price(evaluationDate);
+            quoteValue = index_->fixing(evaluationDate);
         } else {
             quoteValue = index_->forwardPrice(evaluationDate);
             std::ostringstream message;
@@ -99,15 +101,14 @@ namespace QuantLib {
 
         Real quantityAmount = quantity_.amount() * quantityUomConversionFactor;
 
-        Real delta = (((quotePriceValue - tradePriceValue) * quantityAmount)
-                      * index_->lotQuantity()) * buySell_;
+        Real delta = (quotePriceValue - tradePriceValue) * quantityAmount * buySell_;
 
         NPV_ = delta;
 
         calculateSecondaryCostAmounts(quantity_.commodityType(),
-                                      quantity_.amount(), evaluationDate);
-        for (SecondaryCostAmounts::const_iterator i = secondaryCostAmounts_.begin(); i != secondaryCostAmounts_.end(); ++i) {
-            Real amount = i->second.value();
+                                      quantityAmount, evaluationDate);
+        for (auto & secondaryCostAmount : secondaryCostAmounts_) {
+            Real amount = secondaryCostAmount.second.value();
             NPV_ -= amount;
         }
 

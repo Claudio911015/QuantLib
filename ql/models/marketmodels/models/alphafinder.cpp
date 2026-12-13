@@ -10,15 +10,16 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/models/marketmodels/models/alphafinder.hpp>
 #include <ql/math/quadratic.hpp>
+#include <ql/models/marketmodels/models/alphafinder.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -39,8 +40,12 @@ namespace
         do {
             if (y < target) low = x;
             else if (y > target) high = x;
+            else return x;
 
+            const Real previous = x;
             x = 0.5*(low+high);
+            if (x == previous)
+                return x;
             y = (theObject.*Value)(x);
         } while ((std::fabs(high-low) > tolerance));
 
@@ -112,8 +117,7 @@ namespace
             if (x - low > high -x) // left interval is bigger
             {
                 Real tentativeNewMid = W*low+(1-W)*x;
-                Real tentativeNewMidValue =  (theObject.*Value)(tentativeNewMid);
-                bool conditioner = (theObject.*Condition)(tentativeNewMidValue);
+                bool conditioner = (theObject.*Condition)(tentativeNewMid);
                 if (!conditioner) {
                     if  ((theObject.*Condition)(x))
                         return x;
@@ -124,6 +128,7 @@ namespace
                             return high;
                 }
 
+                Real tentativeNewMidValue =  (theObject.*Value)(tentativeNewMid);
                 if (tentativeNewMidValue < midValue) // go left
                 {
                     high =x;
@@ -140,8 +145,7 @@ namespace
             else
             {
                 Real tentativeNewMid = W*x+(1-W)*high;
-                Real tentativeNewMidValue =  (theObject.*Value)(tentativeNewMid);
-                bool conditioner = (theObject.*Condition)(tentativeNewMidValue);
+                bool conditioner = (theObject.*Condition)(tentativeNewMid);
                 if (!conditioner) {
                     if  ((theObject.*Condition)(x))
                         return x;
@@ -152,6 +156,7 @@ namespace
                             return high;
                 }
 
+                Real tentativeNewMidValue =  (theObject.*Value)(tentativeNewMid);
                 if (tentativeNewMidValue < midValue) // go right
                 {
                     low =x;
@@ -175,21 +180,21 @@ namespace
     }
 }
 
-    AlphaFinder::AlphaFinder(ext::shared_ptr<AlphaForm> parametricform)
-    : parametricform_(parametricform) {}
+AlphaFinder::AlphaFinder(ext::shared_ptr<AlphaForm> parametricform)
+: parametricform_(std::move(parametricform)) {}
 
 
-    Real AlphaFinder::computeLinearPart(Real alpha) {
-        Real cov =0.0;
-        parametricform_->setAlpha(alpha);
+Real AlphaFinder::computeLinearPart(Real alpha) {
+    Real cov = 0.0;
+    parametricform_->setAlpha(alpha);
 
-        for (Integer i=0; i < stepindex_+1; ++i) {
-            Real vol1 = ratetwohomogeneousvols_[i]*(*parametricform_)(i);
-            cov += vol1*rateonevols_[i]*correlations_[i];
-        }
+    for (Integer i = 0; i < stepindex_ + 1; ++i) {
+        Real vol1 = ratetwohomogeneousvols_[i] * (*parametricform_)(i);
+        cov += vol1 * rateonevols_[i] * correlations_[i];
+    }
 
-        cov *= 2*w0_*w1_;
-        return cov;
+    cov *= 2 * w0_ * w1_;
+    return cov;
     }
 
 
@@ -332,7 +337,7 @@ namespace
         Real valueAtTP = valueAtTurningPoint(alpha0);
 
         if (valueAtTP <= targetVariance) {
-            finalPart(alpha0,
+            return finalPart(alpha0,
                       stepindex,
                       ratetwohomogeneousvols,
                       quadraticPart_,
@@ -342,7 +347,6 @@ namespace
                       a,
                       b,
                       ratetwovols);
-            return true;
         }
 
         // we now have to solve
@@ -353,7 +357,7 @@ namespace
         Real bilimit = alpha0;
 
         if (bottomValue > targetVariance && topValue > targetVariance) {
-            // see if if ok at some intermediate point by stepping through
+            // see if ok at some intermediate point by stepping through
             Integer i=1;
             while ( i < steps && topValue> targetVariance) {
                 topAlpha = alpha0 + (alphaMax-alpha0)*(i+0.0)/(steps+0.0);
@@ -366,9 +370,9 @@ namespace
         }
 
         if (bottomValue > targetVariance && topValue > targetVariance) {
-            // see if if ok at some intermediate point by stepping through
+            // see if ok at some intermediate point by stepping through
             Integer i=1;
-            while ( i < steps && topValue> targetVariance) {
+            while ( i < steps && bottomValue> targetVariance) {
                 bottomAlpha = alpha0 + (alphaMin-alpha0)*(i+0.0)/(steps+0.0);
                 bottomValue=valueAtTurningPoint(bottomAlpha);
                 ++i;
@@ -401,7 +405,7 @@ namespace
                                          *this,
                                          &AlphaFinder::minusValueAtTurningPoint);
         }
-        finalPart(alpha,
+        return finalPart(alpha,
                   stepindex,
                   ratetwohomogeneousvols,
                   quadraticPart_,
@@ -411,7 +415,6 @@ namespace
                   a,
                   b,
                   ratetwovols);
-        return true;
     }
 
     bool AlphaFinder::solveWithMaxHomogeneity(
@@ -493,8 +496,9 @@ namespace
                      tolerance,
                      *this,
                      &AlphaFinder::testIfSolutionExists);
-            } else
+            } else {
                 alpha2= alphaMax;
+}
             }
         else {
             // ok let's see if we can find a value of alpha that works
@@ -546,7 +550,7 @@ namespace
                                         &AlphaFinder::testIfSolutionExists,
                                         failed) ;
 
-        finalPart(alpha,
+        return finalPart(alpha,
                   stepindex,
                   ratetwohomogeneousvols,
                   computeQuadraticPart(alpha),
@@ -556,7 +560,5 @@ namespace
                   a,
                   b,
                   ratetwovols);
-
-        return true;;
     }
 }

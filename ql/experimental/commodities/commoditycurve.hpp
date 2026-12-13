@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -30,28 +30,31 @@
 #include <ql/experimental/commodities/exchangecontract.hpp>
 #include <ql/currency.hpp>
 #include <ql/math/interpolations/forwardflatinterpolation.hpp>
+#include <ql/termstructures/interpolatedcurve.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 
 namespace QuantLib {
 
     //! Commodity term structure
-    class CommodityCurve : public TermStructure {
+    class CommodityCurve : public TermStructure,
+                           protected InterpolatedCurve<ForwardFlat>,
+                           public InterpolatedNodes {
         friend class CommodityIndex;
       public:
         // constructor
-        CommodityCurve(const std::string& name,
-                       const CommodityType& commodityType,
-                       const Currency& currency,
-                       const UnitOfMeasure& unitOfMeasure,
+        CommodityCurve(std::string name,
+                       CommodityType commodityType,
+                       Currency currency,
+                       UnitOfMeasure unitOfMeasure,
                        const Calendar& calendar,
                        const std::vector<Date>& dates,
-                       const std::vector<Real>& prices,
+                       std::vector<Real> prices,
                        const DayCounter& dayCounter = Actual365Fixed());
 
-        CommodityCurve(const std::string& name,
-                       const CommodityType& commodityType,
-                       const Currency& currency,
-                       const UnitOfMeasure& unitOfMeasure,
+        CommodityCurve(std::string name,
+                       CommodityType commodityType,
+                       Currency currency,
+                       UnitOfMeasure unitOfMeasure,
                        const Calendar& calendar,
                        const DayCounter& dayCounter = Actual365Fixed());
 
@@ -61,11 +64,11 @@ namespace QuantLib {
         const CommodityType& commodityType() const;
         const UnitOfMeasure& unitOfMeasure() const;
         const Currency& currency() const;
-        Date maxDate() const;
-        const std::vector<Time>& times() const;
-        const std::vector<Date>& dates() const;
+        Date maxDate() const override;
+        const std::vector<Time>& times() const override;
+        const std::vector<Date>& dates() const override;
+        const std::vector<Real>& data() const override;
         const std::vector<Real>& prices() const;
-        std::vector<std::pair<Date,Real> > nodes() const;
         bool empty() const;
 
         void setPrices(std::map<Date, Real>& prices);
@@ -94,11 +97,8 @@ namespace QuantLib {
         UnitOfMeasure unitOfMeasure_;
         Currency currency_;
         mutable std::vector<Date> dates_;
-        mutable std::vector<Time> times_;
-        mutable std::vector<Real> data_;
-        mutable Interpolation interpolation_;
-        ForwardFlat interpolator_;
         ext::shared_ptr<CommodityCurve> basisOfCurve_;
+        //! Factor converting basis-curve prices to prices per this curve's unit of measure.
         Real basisOfCurveUomConversionFactor_;
 
         Real priceImpl(Time t) const;
@@ -109,6 +109,18 @@ namespace QuantLib {
 
     inline bool operator==(const CommodityCurve& c1, const CommodityCurve& c2) {
         return c1.name() == c2.name();
+    }
+
+    inline const CommodityType& CommodityCurve::commodityType() const {
+        return commodityType_;
+    }
+
+    inline const UnitOfMeasure& CommodityCurve::unitOfMeasure() const {
+        return unitOfMeasure_;
+    }
+
+    inline const Currency& CommodityCurve::currency() const {
+        return currency_;
     }
 
     inline const std::string& CommodityCurve::name() const {
@@ -127,6 +139,10 @@ namespace QuantLib {
         return dates_;
     }
 
+    inline const std::vector<Real>& CommodityCurve::data() const {
+        return data_;
+    }
+
     inline const std::vector<Real>& CommodityCurve::prices() const {
         return data_;
     }
@@ -138,13 +154,6 @@ namespace QuantLib {
     inline const ext::shared_ptr<CommodityCurve>&
     CommodityCurve::basisOfCurve() const {
         return basisOfCurve_;
-    }
-
-    inline std::vector<std::pair<Date,Real> > CommodityCurve::nodes() const {
-        std::vector<std::pair<Date,Real> > results(dates_.size());
-        for (Size i = 0; i < dates_.size(); ++i)
-            results[i] = std::make_pair(dates_[i], data_[i]);
-        return results;
     }
 
     inline Real CommodityCurve::basisOfPrice(const Date& d) const {
@@ -177,7 +186,7 @@ namespace QuantLib {
                 const ext::shared_ptr<ExchangeContracts>& exchangeContracts,
                 Integer nearbyOffset) const {
         QL_REQUIRE(nearbyOffset > 0, "nearby offset must be > 0");
-        ExchangeContracts::const_iterator ic =
+        auto ic =
             exchangeContracts->lower_bound(date);
         if (ic != exchangeContracts->end()) {
             for (int i = 0; i < nearbyOffset-1 && ic!=exchangeContracts->end(); ++i)
@@ -191,7 +200,7 @@ namespace QuantLib {
     }
 
     inline Real CommodityCurve::basisOfPriceImpl(Time t) const {
-        if (basisOfCurve_ != 0) {
+        if (basisOfCurve_ != nullptr) {
             Real basisCurvePriceValue = 0;
             try {
                 basisCurvePriceValue =

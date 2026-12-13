@@ -14,16 +14,16 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/termstructures/credit/hazardratestructure.hpp>
 #include <ql/math/integrals/gaussianquadratures.hpp>
-#include <ql/functional.hpp>
+#include <ql/termstructures/credit/hazardratestructure.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -33,7 +33,7 @@ namespace QuantLib {
         struct remapper {
             F f;
             Time T;
-            remapper(const F& f, Time T) : f(f), T(T) {}
+            remapper(F f, Time T) : f(std::move(f)), T(T) {}
             // This remaps [-1,1] to [0,T]. No differential included.
             Real operator()(Real x) const {
                 const Real arg = (x+1.0)*T/2.0;
@@ -70,17 +70,15 @@ namespace QuantLib {
                                     const std::vector<Date>& jumpDates)
     : DefaultProbabilityTermStructure(settlDays, cal, dc, jumps, jumpDates) {}
 
+    Real HazardRateStructure::hazardRateImpl(Time) const {
+        QL_FAIL("hazardRateImpl() must be implemented by a class derived from HazardRateStructure");
+    }
+
     Probability HazardRateStructure::survivalProbabilityImpl(Time t) const {
-        using namespace ext::placeholders;
         static GaussChebyshevIntegration integral(48);
-        // this stores the address of the method to integrate (so that
-        // we don't have to insert its full expression inside the
-        // integral below--it's long enough already)
-        Real (HazardRateStructure::*f)(Time) const =
-            &HazardRateStructure::hazardRateImpl;
         // the Gauss-Chebyshev quadratures integrate over [-1,1],
         // hence the remapping (and the Jacobian term t/2)
-        return std::exp(-integral(remap(ext::bind(f,this,_1), t)) * t/2.0);
+        return std::exp(-integral(remap([&](Time tau){ return hazardRateImpl(tau); }, t)) * t/2.0);
     }
 
 }

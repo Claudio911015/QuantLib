@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -23,7 +23,7 @@ namespace QuantLib {
 
     Sweden::Sweden() {
         // all calendar instances share the same implementation instance
-        static ext::shared_ptr<Calendar::Impl> impl(new Sweden::Impl);
+        static auto impl = ext::make_shared<Sweden::Impl>();
         impl_ = impl;
     }
 
@@ -48,11 +48,9 @@ namespace QuantLib {
             || (d == 6  && m == January)
             // May Day
             || (d == 1  && m == May)
-            // June 6 id National Day but is not a holiday.
-            // It has been debated wheter or not this day should be
-            // declared as a holiday.
-            // As of 2002 the Stockholmborsen is open that day
-            // || (d == 6  && m == June)
+            // National Day
+            // Only a holiday since 2005
+            || (d == 6 && m == June && y >= 2005)
             // Midsummer Eve (Friday between June 19-25)
             || (w == Friday && (d >= 19 && d <= 25) && m == June)
             // Christmas Eve
@@ -63,7 +61,7 @@ namespace QuantLib {
             || (d == 26 && m == December)
             // New Year's Eve
             || (d == 31 && m == December))
-            return false;
+            return false; // NOLINT(readability-simplify-boolean-expr)
         return true;
     }
 

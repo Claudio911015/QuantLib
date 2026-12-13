@@ -11,40 +11,39 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/models/model.hpp>
 #include <ql/math/optimization/problem.hpp>
-#include <ql/math/optimization/projection.hpp>
 #include <ql/math/optimization/projectedconstraint.hpp>
+#include <ql/math/optimization/projection.hpp>
+#include <ql/models/model.hpp>
 #include <ql/utilities/null_deleter.hpp>
+#include <utility>
 
 using std::vector;
 
 namespace QuantLib {
 
     CalibratedModel::CalibratedModel(Size nArguments)
-    : arguments_(nArguments),
-      constraint_(new PrivateConstraint(arguments_)),
-      shortRateEndCriteria_(EndCriteria::None) {}
+    : arguments_(nArguments), constraint_(ext::make_shared<PrivateConstraint>(arguments_)) {}
 
     class CalibratedModel::CalibrationFunction : public CostFunction {
       public:
         CalibrationFunction(CalibratedModel* model,
-                            const vector<ext::shared_ptr<CalibrationHelperBase> >& h,
-                            const vector<Real>& weights,
+                            const vector<ext::shared_ptr<CalibrationHelper> >& h,
+                            vector<Real> weights,
                             const Projection& projection)
-            : model_(model, null_deleter()), instruments_(h),
-              weights_(weights), projection_(projection) {}
+        : model_(model, null_deleter()), instruments_(h), weights_(std::move(weights)),
+          projection_(projection) {}
 
-        virtual ~CalibrationFunction() {}
+        ~CalibrationFunction() override = default;
 
-        virtual Real value(const Array& params) const {
+        Real value(const Array& params) const override {
             model_->setParams(projection_.include(params));
             Real value = 0.0;
             for (Size i=0; i<instruments_.size(); i++) {
@@ -54,7 +53,7 @@ namespace QuantLib {
             return std::sqrt(value);
         }
 
-        virtual Disposable<Array> values(const Array& params) const {
+        Array values(const Array& params) const override {
             model_->setParams(projection_.include(params));
             Array values(instruments_.size());
             for (Size i=0; i<instruments_.size(); i++) {
@@ -64,31 +63,17 @@ namespace QuantLib {
             return values;
         }
 
-        virtual Real finiteDifferenceEpsilon() const { return 1e-6; }
+        Real finiteDifferenceEpsilon() const override { return 1e-6; }
 
       private:
         ext::shared_ptr<CalibratedModel> model_;
-        const vector<ext::shared_ptr<CalibrationHelperBase> >& instruments_;
+        const vector<ext::shared_ptr<CalibrationHelper> >& instruments_;
         vector<Real> weights_;
         const Projection projection_;
     };
 
     void CalibratedModel::calibrate(
-                    const vector<ext::shared_ptr<BlackCalibrationHelper> >& instruments,
-                    OptimizationMethod& method,
-                    const EndCriteria& endCriteria,
-                    const Constraint& additionalConstraint,
-                    const vector<Real>& weights,
-                    const vector<bool>& fixParameters) {
-        vector<ext::shared_ptr<CalibrationHelperBase> > tmp(instruments.size());
-        for (Size i=0; i<instruments.size(); ++i)
-            tmp[i] = ext::static_pointer_cast<CalibrationHelperBase>(instruments[i]);
-        calibrate(tmp, method, endCriteria, additionalConstraint,
-                  weights, fixParameters);
-    }
-
-    void CalibratedModel::calibrate(
-            const vector<ext::shared_ptr<CalibrationHelperBase> >& instruments,
+            const vector<ext::shared_ptr<CalibrationHelper> >& instruments,
             OptimizationMethod& method,
             const EndCriteria& endCriteria,
             const Constraint& additionalConstraint,
@@ -116,7 +101,7 @@ namespace QuantLib {
                    prms.size() << ") and fixed-parameter specs (" <<
                    fixParameters.size() << ")");
         vector<bool> all(prms.size(), false);
-        Projection proj(prms,fixParameters.size()>0 ? fixParameters : all);
+        Projection proj(prms, !fixParameters.empty() ? fixParameters : all);
         CalibrationFunction f(this,instruments,w,proj);
         ProjectedConstraint pc(c,proj);
         Problem prob(f, pc, proj.project(prms));
@@ -131,26 +116,17 @@ namespace QuantLib {
 
     Real CalibratedModel::value(
                 const Array& params,
-                const vector<ext::shared_ptr<BlackCalibrationHelper> >& instruments) {
-        vector<ext::shared_ptr<CalibrationHelperBase> > tmp(instruments.size());
-        for (Size i=0; i<instruments.size(); ++i)
-            tmp[i] = ext::static_pointer_cast<CalibrationHelperBase>(instruments[i]);
-        return value(params, tmp);
-    }
-
-    Real CalibratedModel::value(
-                const Array& params,
-                const vector<ext::shared_ptr<CalibrationHelperBase> >& instruments) {
+                const vector<ext::shared_ptr<CalibrationHelper> >& instruments) {
         vector<Real> w = vector<Real>(instruments.size(), 1.0);
         Projection p(params);
         CalibrationFunction f(this, instruments, w, p);
         return f.value(params);
     }
 
-    Disposable<Array> CalibratedModel::params() const {
+    Array CalibratedModel::params() const {
         Size size=0;
-        for (Size i=0; i<arguments_.size(); ++i)
-            size += arguments_[i].size();
+        for (const auto& argument : arguments_)
+            size += argument.size();
         Array params(size);
         for (Size i=0, k=0; i<arguments_.size(); ++i) {
             for (Size j=0; j<arguments_[i].size(); ++j, ++k)
@@ -160,11 +136,11 @@ namespace QuantLib {
     }
 
     void CalibratedModel::setParams(const Array& params) {
-        Array::const_iterator p = params.begin();
-        for (Size i=0; i<arguments_.size(); ++i) {
-            for (Size j=0; j<arguments_[i].size(); ++j, ++p) {
+        const auto *p = params.begin();
+        for (auto& argument : arguments_) {
+            for (Size j = 0; j < argument.size(); ++j, ++p) {
                 QL_REQUIRE(p!=params.end(),"parameter array too small");
-                arguments_[i].setParam(j, *p);
+                argument.setParam(j, *p);
             }
         }
         QL_REQUIRE(p==params.end(),"parameter array too big!");

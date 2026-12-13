@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -20,13 +20,10 @@
 /*! \file cevrndcalculator.cpp */
 
 #include <ql/errors.hpp>
-#include <ql/functional.hpp>
 #include <ql/math/functional.hpp>
 #include <ql/math/solvers1d/brent.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
-
 #include <ql/methods/finitedifferences/utilities/cevrndcalculator.hpp>
-
 #include <boost/math/special_functions/gamma.hpp>
 #include <boost/math/distributions/non_central_chi_squared.hpp>
 
@@ -49,11 +46,11 @@ namespace QuantLib {
     }
 
     Real CEVRNDCalculator::X(Real f) const {
-        return std::pow(f, 2.0*(1.0-beta_))/square<Real>()(alpha_*(1.0-beta_));
+        return std::pow(f, 2.0*(1.0-beta_))/squared(alpha_*(1.0-beta_));
     }
 
     Real CEVRNDCalculator::invX(Real x) const {
-        return std::pow(x*square<Real>()(alpha_*(1.0-beta_)),
+        return std::pow(x*squared(alpha_*(1.0-beta_)),
                         1.0/(2.0*(1.0-beta_)));
     }
 
@@ -91,8 +88,8 @@ namespace QuantLib {
 
         c = std::max(c, -0.45*b);
 
-        const Real h = 1 - 2*(b+c)*(b+3*c)/(3*square<Real>()(b+2*c));
-        const Real p = (b+2*c)/square<Real>()(b+c);
+        const Real h = 1 - 2*(b+c)*(b+3*c)/(3*squared(b+2*c));
+        const Real p = (b+2*c)/squared(b+c);
         const Real m = (h-1)*(1-3*h);
 
         const Real u = (std::pow(a/(b+c), h) - (1 + h*p*(h-1-0.5*(2-h)*m*p)))/
@@ -102,17 +99,13 @@ namespace QuantLib {
     }
 
     Real CEVRNDCalculator::invcdf(Real q, Time t) const {
-        using namespace ext::placeholders;
-
         if (delta_ < 2.0) {
             if (f0_ < QL_EPSILON || q < massAtZero(t))
                 return 0.0;
 
             const Real x = InverseCumulativeNormal()(1-q);
 
-            const ext::function<Real(Real)> cdfApprox
-                = ext::bind(&CEVRNDCalculator::sankaranApprox,
-                              this, _1, t, x);
+            auto cdfApprox = [&](Real _c) -> Real { return sankaranApprox(_c, t, x); };
 
             const Real y0 = X(f0_)/t;
 

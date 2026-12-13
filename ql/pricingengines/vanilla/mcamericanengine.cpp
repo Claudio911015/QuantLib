@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -21,40 +21,33 @@
     \brief Monte Carlo engine for vanilla american options
 */
 
-#include <ql/pricingengines/vanilla/mcamericanengine.hpp>
 #include <ql/errors.hpp>
-#include <ql/math/functional.hpp>
 #include <ql/instruments/payoffs.hpp>
-#include <ql/functional.hpp>
+#include <ql/pricingengines/vanilla/mcamericanengine.hpp>
+#include <utility>
 
 namespace QuantLib {
 
-    AmericanPathPricer::AmericanPathPricer(
-        const ext::shared_ptr<Payoff>& payoff,
-        Size polynomOrder,
-        LsmBasisSystem::PolynomType polynomType)
-    : scalingValue_(1.0),
-      payoff_      (payoff),
-      v_           (LsmBasisSystem::pathBasisSystem(polynomOrder,
-                                                    polynomType)) {
+    AmericanPathPricer::AmericanPathPricer(ext::shared_ptr<Payoff> payoff,
+                                           Size polynomialOrder,
+                                           LsmBasisSystem::PolynomialType polynomialType)
+    : payoff_(std::move(payoff)),
+      v_(LsmBasisSystem::pathBasisSystem(polynomialOrder, polynomialType)) {
 
-        QL_REQUIRE(   polynomType == LsmBasisSystem::Monomial
-                   || polynomType == LsmBasisSystem::Laguerre
-                   || polynomType == LsmBasisSystem::Hermite
-                   || polynomType == LsmBasisSystem::Hyperbolic
-                   || polynomType == LsmBasisSystem::Chebyshev2nd,
-                   "insufficient polynom type");
-
-        using namespace ext::placeholders;
+        QL_REQUIRE(   polynomialType == LsmBasisSystem::Monomial
+                   || polynomialType == LsmBasisSystem::Laguerre
+                   || polynomialType == LsmBasisSystem::Hermite
+                   || polynomialType == LsmBasisSystem::Hyperbolic
+                   || polynomialType == LsmBasisSystem::Chebyshev2nd,
+                   "insufficient polynomial type");
 
         // the payoff gives an additional value
-        v_.push_back(ext::bind(&AmericanPathPricer::payoff, this, _1));
+        v_.emplace_back([&](Real state) -> Real { return this->payoff(state); });
 
         const ext::shared_ptr<StrikedTypePayoff> strikePayoff
             = ext::dynamic_pointer_cast<StrikedTypePayoff>(payoff_);
 
-        if (strikePayoff) {
-            // FLOATING_POINT_EXCEPTION
+        if (strikePayoff != nullptr) {
             scalingValue_/=strikePayoff->strike();
         }
     }
@@ -73,7 +66,7 @@ namespace QuantLib {
         return path[t]*scalingValue_;
     }
 
-    std::vector<ext::function<Real(Real)> >
+    std::vector<std::function<Real(Real)> >
     AmericanPathPricer::basisSystem() const {
         return v_;
     }

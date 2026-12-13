@@ -5,6 +5,7 @@
  Copyright (C) 2008 Chris Kenyon
  Copyright (C) 2008 Roland Lichters
  Copyright (C) 2008 StatPro Italia srl
+ Copyright (C) 2026 Kyrylo Protsenko
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -13,7 +14,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -27,11 +28,13 @@
 #ifndef quantlib_piecewise_default_curve_hpp
 #define quantlib_piecewise_default_curve_hpp
 
-#include <ql/termstructures/iterativebootstrap.hpp>
-#include <ql/termstructures/credit/probabilitytraits.hpp>
 #include <ql/models/shortrate/onefactormodel.hpp>
 #include <ql/patterns/lazyobject.hpp>
 #include <ql/quote.hpp>
+#include <ql/experimental/termstructures/jacobian/bootstrapequationjacobian.hpp>
+#include <ql/termstructures/credit/probabilitytraits.hpp>
+#include <ql/termstructures/iterativebootstrap.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -60,83 +63,89 @@ namespace QuantLib {
       public:
         typedef Traits traits_type;
         typedef Interpolator interpolator_type;
+        typedef Bootstrap<this_curve> bootstrap_type;
+
         //! \name Constructors
         //@{
         PiecewiseDefaultCurve(
-               const Date& referenceDate,
-               const std::vector<ext::shared_ptr<typename Traits::helper> >&
-                                                                  instruments,
-               const DayCounter& dayCounter,
-               const std::vector<Handle<Quote> >& jumps = std::vector<Handle<Quote> >(),
-               const std::vector<Date>& jumpDates = std::vector<Date>(),
-               Real accuracy = 1.0e-12,
-               const Interpolator& i = Interpolator())
+            const Date& referenceDate,
+            std::vector<ext::shared_ptr<typename Traits::helper> > instruments,
+            const DayCounter& dayCounter,
+            const std::vector<Handle<Quote> >& jumps = {},
+            const std::vector<Date>& jumpDates = {},
+            const Interpolator& i = {},
+            bootstrap_type bootstrap = {})
         : base_curve(referenceDate, dayCounter, jumps, jumpDates, i),
-          instruments_(instruments), accuracy_(accuracy) {
+          instruments_(std::move(instruments)), accuracy_(1.0e-12),
+          bootstrap_(std::move(bootstrap)) {
             bootstrap_.setup(this);
         }
+
         PiecewiseDefaultCurve(
                const Date& referenceDate,
                const std::vector<ext::shared_ptr<typename Traits::helper> >&
                                                                   instruments,
                const DayCounter& dayCounter,
-               Real accuracy,
-               const Interpolator& i = Interpolator())
+               const Interpolator& i,
+               const bootstrap_type& bootstrap = bootstrap_type())
         : base_curve(referenceDate, dayCounter,
-                     std::vector<Handle<Quote> >(), std::vector<Date>(), i),
-          instruments_(instruments), accuracy_(accuracy) {
+                     {}, {}, i),
+          instruments_(instruments), accuracy_(1.0e-12), bootstrap_(bootstrap) {
             bootstrap_.setup(this);
         }
-        PiecewiseDefaultCurve(
-               const Date& referenceDate,
-               const std::vector<ext::shared_ptr<typename Traits::helper> >&
-                                                                  instruments,
-               const DayCounter& dayCounter,
-               const Interpolator& i)
-        : base_curve(referenceDate, dayCounter,
-                     std::vector<Handle<Quote> >(), std::vector<Date>(), i),
-          instruments_(instruments), accuracy_(1.0e-12) {
+
+        PiecewiseDefaultCurve(const Date& referenceDate,
+                              std::vector<ext::shared_ptr<typename Traits::helper> > instruments,
+                              const DayCounter& dayCounter,
+                              bootstrap_type bootstrap)
+        : base_curve(referenceDate,
+                     dayCounter),
+          instruments_(std::move(instruments)), accuracy_(1.0e-12),
+          bootstrap_(std::move(bootstrap)) {
             bootstrap_.setup(this);
         }
+
         PiecewiseDefaultCurve(
-               Natural settlementDays,
-               const Calendar& calendar,
-               const std::vector<ext::shared_ptr<typename Traits::helper> >&
-                                                                  instruments,
-               const DayCounter& dayCounter,
-               const std::vector<Handle<Quote> >& jumps = std::vector<Handle<Quote> >(),
-               const std::vector<Date>& jumpDates = std::vector<Date>(),
-               Real accuracy = 1.0e-12,
-               const Interpolator& i = Interpolator())
+            Natural settlementDays,
+            const Calendar& calendar,
+            std::vector<ext::shared_ptr<typename Traits::helper> > instruments,
+            const DayCounter& dayCounter,
+            const std::vector<Handle<Quote> >& jumps = {},
+            const std::vector<Date>& jumpDates = {},
+            const Interpolator& i = {},
+            bootstrap_type bootstrap = {})
         : base_curve(settlementDays, calendar, dayCounter, jumps, jumpDates, i),
-          instruments_(instruments), accuracy_(accuracy) {
+          instruments_(std::move(instruments)), accuracy_(1.0e-12),
+          bootstrap_(std::move(bootstrap)) {
             bootstrap_.setup(this);
         }
+
         PiecewiseDefaultCurve(
                Natural settlementDays,
                const Calendar& calendar,
                const std::vector<ext::shared_ptr<typename Traits::helper> >&
                                                                   instruments,
                const DayCounter& dayCounter,
-               Real accuracy,
-               const Interpolator& i = Interpolator())
+               const Interpolator& i,
+               const bootstrap_type& bootstrap = bootstrap_type())
         : base_curve(settlementDays, calendar, dayCounter,
-                     std::vector<Handle<Quote> >(), std::vector<Date>(), i),
-          instruments_(instruments), accuracy_(accuracy) {
+                     {}, {}, i),
+          instruments_(instruments), accuracy_(1.0e-12), bootstrap_(bootstrap) {
             bootstrap_.setup(this);
         }
+
         PiecewiseDefaultCurve(
                Natural settlementDays,
                const Calendar& calendar,
                const std::vector<ext::shared_ptr<typename Traits::helper> >&
                                                                   instruments,
                const DayCounter& dayCounter,
-               const Interpolator& i)
-        : base_curve(settlementDays, calendar, dayCounter,
-                     std::vector<Handle<Quote> >(), std::vector<Date>(), i),
-          instruments_(instruments), accuracy_(1.0e-12) {
+               const bootstrap_type& bootstrap)
+        : base_curve(settlementDays, calendar, dayCounter),
+          instruments_(instruments), accuracy_(1.0e-12), bootstrap_(bootstrap) {
             bootstrap_.setup(this);
-        }       
+        }
+
         /* AffineHazardRate Traits constructor case. Other constructors of
         base_curve would fail and this would fail for other cases of Traits.
         This is a case of substitution failure, it might be preferred
@@ -149,43 +158,67 @@ namespace QuantLib {
         */
         PiecewiseDefaultCurve(
             const Date& referenceDate,
-            const std::vector<ext::shared_ptr<typename Traits::helper> >&
-                                                              instruments,
+            const std::vector<ext::shared_ptr<typename Traits::helper> >& instruments,
             const DayCounter& dayCounter,
-            Real accuracy,
-            const ext::shared_ptr<OneFactorAffineModel> model,
-            const Interpolator& i = Interpolator())
-        : base_curve(referenceDate, dayCounter, model,
-            std::vector<Handle<Quote> >(), std::vector<Date>(), i),
-          instruments_(instruments), accuracy_(accuracy) {
+            const ext::shared_ptr<OneFactorAffineModel>& model,
+            const Interpolator& i = {},
+            const bootstrap_type& bootstrap = {})
+        : base_curve(referenceDate,
+                     dayCounter,
+                     model,
+                     {},
+                     {},
+                     i),
+          instruments_(instruments), accuracy_(1.0e-12), bootstrap_(bootstrap) {
             bootstrap_.setup(this);
         }
-
         //@}
         //! \name TermStructure interface
         //@{
-        Date maxDate() const;
+        Date maxDate() const override;
         //@}
         //! \name base_curve interface
         //@{
-        const std::vector<Time>& times() const;
-        const std::vector<Date>& dates() const;
-        const std::vector<Real>& data() const;
-        std::vector<std::pair<Date, Real> > nodes() const;
+        const std::vector<Time>& times() const override;
+        const std::vector<Date>& dates() const override;
+        const std::vector<Real>& data() const override;
+        //@}
+        //! \name Jacobian
+        //@{
+        /*! Jacobian of helper quotes with respect to curve nodes.
+            Credit helpers currently use central finite differences.
+        */
+        Matrix jacobian(std::vector<bool>* analyticEquations = nullptr) const {
+            calculate();
+            detail::BootstrapJacobian result = calculateJacobian();
+            if (analyticEquations != nullptr)
+                *analyticEquations = result.analyticEquations;
+            return std::move(result.matrix);
+        }
+        /*! Jacobian of curve nodes with respect to helper quotes.
+            Bootstraps with additional penalties or variables are not supported.
+        */
+        Matrix inverseJacobian(
+                std::vector<bool>* analyticEquations = nullptr) const {
+            detail::checkBootstrapQuoteSensitivitySupport(bootstrap_);
+            return detail::inverseBootstrapEquationJacobian(
+                jacobian(analyticEquations));
+        }
         //@}
         //! \name Observer interface
         //@{
-        void update();
+        void update() override;
         //@}
       private:
         //! \name LazyObject interface
         //@{
-        void performCalculations() const;
+        void performCalculations() const override;
         //@}
         // methods
-        Probability survivalProbabilityImpl(Time) const;
-        Real defaultDensityImpl(Time) const;
-        Real hazardRateImpl(Time) const;
+        detail::BootstrapJacobian calculateJacobian() const;
+        Probability survivalProbabilityImpl(Time) const override;
+        Real defaultDensityImpl(Time) const override;
+        Real hazardRateImpl(Time) const override;
         // data members
         std::vector<ext::shared_ptr<typename Traits::helper> > instruments_;
         Real accuracy_;
@@ -195,12 +228,20 @@ namespace QuantLib {
         // it would increase the complexity---which is high enough
         // already.
         friend class Bootstrap<this_curve>;
-        friend class BootstrapError<this_curve>;
+        template <class> friend struct detail::BootstrapJacobianAccess;
         Bootstrap<this_curve> bootstrap_;
     };
 
 
     // inline definitions
+
+    template <class C, class I, template <class> class B>
+    detail::BootstrapJacobian
+    PiecewiseDefaultCurve<C, I, B>::calculateJacobian() const {
+        return detail::bootstrapEquationJacobian<C>(
+            this, instruments_, this->times_, this->data_, this->interpolation_,
+            !this->jumpDates().empty());
+    }
 
     template <class C, class I, template <class> class B>
     inline Date PiecewiseDefaultCurve<C,I,B>::maxDate() const {
@@ -227,13 +268,6 @@ namespace QuantLib {
     PiecewiseDefaultCurve<C,I,B>::data() const {
         calculate();
         return this->data_;
-    }
-
-    template <class C, class I, template <class> class B>
-    inline std::vector<std::pair<Date, Real> >
-    PiecewiseDefaultCurve<C,I,B>::nodes() const {
-        calculate();
-        return base_curve::nodes();
     }
 
     template <class C, class I, template <class> class B>

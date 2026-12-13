@@ -6,6 +6,8 @@
  Copyright (C) 2003, 2004, 2005, 2006 StatPro Italia srl
  Copyright (C) 2017 Peter Caspers
  Copyright (C) 2017 Oleg Kulkov
+ Copyright (C) 2023 Skandinaviska Enskilda Banken AB (publ)
+ Copyright (C) 2024 Dirk Eddelbuettel
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -14,7 +16,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -35,7 +37,7 @@ namespace QuantLib {
                 // third Monday in February
                 return (d >= 15 && d <= 21) && w == Monday && m == February;
             } else {
-                // February 22nd, possily adjusted
+                // February 22nd, possibly adjusted
                 return (d == 22 || (d == 23 && w == Monday)
                         || (d == 21 && w == Friday)) && m == February;
             }
@@ -73,7 +75,7 @@ namespace QuantLib {
                 return (d >= 22 && d <= 28) && w == Monday && m == October;
             }
         }
-     
+
         bool isVeteransDayNoSaturday(Day d, Month m, Year y, Weekday w) {
             if (y <= 1970 || y >= 1978) {
                 // November 11th, adjusted, but no Saturday to Friday
@@ -83,23 +85,24 @@ namespace QuantLib {
                 return (d >= 22 && d <= 28) && w == Monday && m == October;
             }
         }
+
+        bool isJuneteenth(Day d, Month m, Year y, Weekday w, bool moveToFriday = true) {
+            // declared in 2021, but only observed by exchanges since 2022
+            return (d == 19 || (d == 20 && w == Monday) || ((d == 18 && w == Friday) && moveToFriday))
+                && m == June && y >= 2022;
+        }
     }
-    
+
     UnitedStates::UnitedStates(UnitedStates::Market market) {
-        // all calendar instances on the same market share the same
-        // implementation instance
-        static ext::shared_ptr<Calendar::Impl> settlementImpl(
-                                        new UnitedStates::SettlementImpl);
-        static ext::shared_ptr<Calendar::Impl> liborImpactImpl(
-                                        new UnitedStates::LiborImpactImpl);
-        static ext::shared_ptr<Calendar::Impl> nyseImpl(
-                                        new UnitedStates::NyseImpl);
-        static ext::shared_ptr<Calendar::Impl> governmentImpl(
-                                        new UnitedStates::GovernmentBondImpl);
-        static ext::shared_ptr<Calendar::Impl> nercImpl(
-                                        new UnitedStates::NercImpl);
-        static ext::shared_ptr<Calendar::Impl> federalreserveImpl(
-                                        new UnitedStates::FederalReserveImpl);
+        // all calendar instances on the same market share the same implementation instance
+        static auto settlementImpl = ext::make_shared<UnitedStates::SettlementImpl>();
+        static auto liborImpactImpl = ext::make_shared<UnitedStates::LiborImpactImpl>();
+        static auto nyseImpl = ext::make_shared<UnitedStates::NyseImpl>();
+        static auto governmentImpl = ext::make_shared<UnitedStates::GovernmentBondImpl>();
+        static auto nercImpl = ext::make_shared<UnitedStates::NercImpl>();
+        static auto federalReserveImpl = ext::make_shared<UnitedStates::FederalReserveImpl>();
+        static auto sofrImpl = ext::make_shared<UnitedStates::SofrImpl>();
+
         switch (market) {
           case Settlement:
             impl_ = settlementImpl;
@@ -113,11 +116,14 @@ namespace QuantLib {
           case GovernmentBond:
             impl_ = governmentImpl;
             break;
+          case SOFR:
+            impl_ = sofrImpl;
+            break;
           case NERC:
             impl_ = nercImpl;
             break;
           case FederalReserve:
-            impl_ = federalreserveImpl;
+            impl_ = federalReserveImpl;
             break;
           default:
             QL_FAIL("unknown market");
@@ -142,6 +148,8 @@ namespace QuantLib {
             || isWashingtonBirthday(d, m, y, w)
             // Memorial Day (last Monday in May)
             || isMemorialDay(d, m, y, w)
+            // Juneteenth (Monday if Sunday or Friday if Saturday)
+            || isJuneteenth(d, m, y, w)
             // Independence Day (Monday if Sunday or Friday if Saturday)
             || ((d == 4 || (d == 5 && w == Monday) ||
                  (d == 3 && w == Friday)) && m == July)
@@ -156,7 +164,7 @@ namespace QuantLib {
             // Christmas (Monday if Sunday or Friday if Saturday)
             || ((d == 25 || (d == 26 && w == Monday) ||
                  (d == 24 && w == Friday)) && m == December))
-            return false;
+            return false; // NOLINT(readability-simplify-boolean-expr)
         return true;
     }
 
@@ -188,6 +196,8 @@ namespace QuantLib {
             || (dd == em-3)
             // Memorial Day (last Monday in May)
             || isMemorialDay(d, m, y, w)
+            // Juneteenth (Monday if Sunday or Friday if Saturday)
+            || isJuneteenth(d, m, y, w)
             // Independence Day (Monday if Sunday or Friday if Saturday)
             || ((d == 4 || (d == 5 && w == Monday) ||
                  (d == 3 && w == Friday)) && m == July)
@@ -210,8 +220,10 @@ namespace QuantLib {
             return false;
 
         // Special closings
-        if (// President Bush's Funeral
-            (y == 2018 && m == December && d == 5)
+        if (// President Carter's Funeral
+            (y == 2025 && m == January && d == 9)
+            // President Bush's Funeral
+            || (y == 2018 && m == December && d == 5)
             // Hurricane Sandy
             || (y == 2012 && m == October && (d == 29 || d == 30))
             // President Ford's funeral
@@ -272,10 +284,22 @@ namespace QuantLib {
                 && y >= 1983)
             // Washington's birthday (third Monday in February)
             || isWashingtonBirthday(d, m, y, w)
-            // Good Friday
-            || (dd == em-3)
+            // Good Friday. Since 1996 it's an early close and not a full market
+            // close when it coincides with the NFP release date, which is the
+            // first Friday of the month(*).
+            // See <https://www.sifma.org/resources/general/holiday-schedule/>
+            //
+            // (*) The full rule is "the third Friday after the conclusion of the
+            // week which includes the 12th of the month". This is usually the
+            // first Friday of the next month, but can be the second Friday if the
+            // month has fewer than 31 days. Since Good Friday is always between
+            // March 20th and April 23rd, it can only coincide with the April NFP,
+            // which is always on the first Friday, because March has 31 days.
+            || (dd == em-3 && (y < 1996 || d > 7))
             // Memorial Day (last Monday in May)
             || isMemorialDay(d, m, y, w)
+            // Juneteenth (Monday if Sunday or Friday if Saturday)
+            || isJuneteenth(d, m, y, w)
             // Independence Day (Monday if Sunday or Friday if Saturday)
             || ((d == 4 || (d == 5 && w == Monday) ||
                  (d == 3 && w == Friday)) && m == July)
@@ -291,7 +315,35 @@ namespace QuantLib {
             || ((d == 25 || (d == 26 && w == Monday) ||
                  (d == 24 && w == Friday)) && m == December))
             return false;
+
+        // Special closings
+        if (// President Bush's Funeral
+            (y == 2018 && m == December && d == 5)
+            // Hurricane Sandy
+            || (y == 2012 && m == October && d == 30)
+            // President Reagan's funeral
+            || (y == 2004 && m == June && d == 11)
+            // Closure following the September 11 attacks
+            // See https://home.treasury.gov/news/press-releases/po605
+            || (y == 2001 && m == September && d == 12)
+            ) return false;
+
         return true;
+    }
+
+
+    bool UnitedStates::SofrImpl::isBusinessDay(const Date& date) const {
+        // so far (that is, up to 2023 at the time of this change) SOFR never fixed
+        // on Good Friday.  We're extrapolating that pattern.  This might change if
+        // a fixing on Good Friday occurs in future years.
+        const Day dY = date.dayOfYear();
+        const Year y = date.year();
+
+        // Good Friday
+        if (dY == (easterMonday(y) - 3))
+            return false;
+
+        return GovernmentBondImpl::isBusinessDay(date);
     }
 
 
@@ -313,13 +365,13 @@ namespace QuantLib {
             || ((d >= 22 && d <= 28) && w == Thursday && m == November)
             // Christmas (Monday if Sunday)
             || ((d == 25 || (d == 26 && w == Monday)) && m == December))
-            return false;
+            return false; // NOLINT(readability-simplify-boolean-expr)
         return true;
     }
- 
- 
+
+
     bool UnitedStates::FederalReserveImpl::isBusinessDay(const Date& date) const {
-        // see https://www.frbservices.org/holidayschedules/ for details
+        // see https://www.frbservices.org/about/holiday-schedules for details
         Weekday w = date.weekday();
         Day d = date.dayOfMonth();
         Month m = date.month();
@@ -334,6 +386,8 @@ namespace QuantLib {
             || isWashingtonBirthday(d, m, y, w)
             // Memorial Day (last Monday in May)
             || isMemorialDay(d, m, y, w)
+            // Juneteenth (Monday if Sunday)
+            || isJuneteenth(d, m, y, w, false)
             // Independence Day (Monday if Sunday)
             || ((d == 4 || (d == 5 && w == Monday)) && m == July)
             // Labor Day (first Monday in September)
@@ -346,7 +400,7 @@ namespace QuantLib {
             || ((d >= 22 && d <= 28) && w == Thursday && m == November)
             // Christmas (Monday if Sunday)
             || ((d == 25 || (d == 26 && w == Monday)) && m == December))
-            return false;
+            return false; // NOLINT(readability-simplify-boolean-expr)
         return true;
     }
 

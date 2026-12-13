@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -25,9 +25,10 @@
 #ifndef quantlib_montecarlo_model_hpp
 #define quantlib_montecarlo_model_hpp
 
-#include <ql/methods/montecarlo/mctraits.hpp>
 #include <ql/math/statistics/statistics.hpp>
+#include <ql/methods/montecarlo/mctraits.hpp>
 #include <ql/shared_ptr.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -59,24 +60,19 @@ namespace QuantLib {
         typedef S stats_type;
         // constructor
         MonteCarloModel(
-                  const ext::shared_ptr<path_generator_type>& pathGenerator,
-                  const ext::shared_ptr<path_pricer_type>& pathPricer,
-                  const stats_type& sampleAccumulator,
-                  bool antitheticVariate,
-                  const ext::shared_ptr<path_pricer_type>& cvPathPricer
-                        = ext::shared_ptr<path_pricer_type>(),
-                  result_type cvOptionValue = result_type(),
-                  const ext::shared_ptr<path_generator_type>& cvPathGenerator
-                        = ext::shared_ptr<path_generator_type>())
-        : pathGenerator_(pathGenerator), pathPricer_(pathPricer),
-          sampleAccumulator_(sampleAccumulator),
-          isAntitheticVariate_(antitheticVariate),
-          cvPathPricer_(cvPathPricer), cvOptionValue_(cvOptionValue),
-          cvPathGenerator_(cvPathGenerator) {
-            if (!cvPathPricer_)
-                isControlVariate_ = false;
-            else
-                isControlVariate_ = true;
+            ext::shared_ptr<path_generator_type> pathGenerator,
+            ext::shared_ptr<path_pricer_type> pathPricer,
+            stats_type sampleAccumulator,
+            bool antitheticVariate,
+            ext::shared_ptr<path_pricer_type> cvPathPricer = {},
+            result_type cvOptionValue = result_type(),
+            ext::shared_ptr<path_generator_type> cvPathGenerator =
+                {})
+        : pathGenerator_(std::move(pathGenerator)), pathPricer_(std::move(pathPricer)),
+          sampleAccumulator_(std::move(sampleAccumulator)), isAntitheticVariate_(antitheticVariate),
+          cvPathPricer_(std::move(cvPathPricer)), cvOptionValue_(cvOptionValue),
+          cvPathGenerator_(std::move(cvPathGenerator)) {
+            isControlVariate_ = static_cast<bool>(cvPathPricer_);
         }
         void addSamples(Size samples);
         const stats_type& sampleAccumulator() const;
@@ -113,9 +109,9 @@ namespace QuantLib {
                 const sample_type& atPath = pathGenerator_->antithetic();
                 result_type price2 = (*pathPricer_)(atPath.value);
                 if (isControlVariate_) {
-                    if (!cvPathGenerator_)
+                    if (!cvPathGenerator_) {
                         price2 += cvOptionValue_-(*cvPathPricer_)(atPath.value);
-                    else {
+                    } else {
                         const sample_type& cvPath = cvPathGenerator_->antithetic();
                         price2 += cvOptionValue_-(*cvPathPricer_)(cvPath.value);
                     }

@@ -12,26 +12,28 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/math/matrixutilities/pseudosqrt.hpp>
-#include <ql/math/matrixutilities/choleskydecomposition.hpp>
-#include <ql/math/matrixutilities/symmetricschurdecomposition.hpp>
+#include <algorithm>
 #include <ql/math/comparison.hpp>
+#include <ql/math/matrixutilities/choleskydecomposition.hpp>
+#include <ql/math/matrixutilities/pseudosqrt.hpp>
+#include <ql/math/matrixutilities/symmetricschurdecomposition.hpp>
 #include <ql/math/optimization/conjugategradient.hpp>
-#include <ql/math/optimization/problem.hpp>
 #include <ql/math/optimization/constraint.hpp>
+#include <ql/math/optimization/problem.hpp>
+#include <utility>
 
 namespace QuantLib {
 
     namespace {
 
-        #if defined(QL_EXTRA_SAFETY_CHECKS)
+        #ifdef QL_EXTRA_SAFETY_CHECKS
         void checkSymmetry(const Matrix& matrix) {
             Size size = matrix.rows();
             QL_REQUIRE(size == matrix.columns(),
@@ -51,7 +53,7 @@ namespace QuantLib {
             Size size = matrix.rows();
             QL_REQUIRE(size == pseudo.rows(),
                        "matrix/pseudo mismatch: matrix rows are " << size <<
-                       " while pseudo rows are " << pseudo.columns());
+                       " while pseudo rows are " << pseudo.rows());
             Size pseudoCols = pseudo.columns();
 
             // row normalization
@@ -79,16 +81,15 @@ namespace QuantLib {
             mutable Matrix currentRoot_, tempMatrix_, currentMatrix_;
           public:
             HypersphereCostFunction(const Matrix& targetMatrix,
-                                    const Array& targetVariance,
+                                    Array targetVariance,
                                     bool lowerDiagonal)
             : size_(targetMatrix.rows()), lowerDiagonal_(lowerDiagonal),
-              targetMatrix_(targetMatrix), targetVariance_(targetVariance),
-              currentRoot_(size_, size_), tempMatrix_(size_, size_),
-              currentMatrix_(size_, size_) {}
-            Disposable<Array> values(const Array&) const {
+              targetMatrix_(targetMatrix), targetVariance_(std::move(targetVariance)),
+              currentRoot_(size_, size_), tempMatrix_(size_, size_), currentMatrix_(size_, size_) {}
+            Array values(const Array&) const override {
                 QL_FAIL("values method not implemented");
             }
-            Real value(const Array& x) const {
+            Real value(const Array& x) const override {
                 Size i,j,k;
                 std::fill(currentRoot_.begin(), currentRoot_.end(), 1.0);
                 if (lowerDiagonal_) {
@@ -137,10 +138,9 @@ namespace QuantLib {
         };
 
         // Optimization function for hypersphere and lower-diagonal algorithm
-        const Disposable <Matrix> hypersphereOptimize(
-                                                const Matrix& targetMatrix,
-                                                const Matrix& currentRoot,
-                                                const bool lowerDiagonal) {
+        Matrix hypersphereOptimize(const Matrix& targetMatrix,
+                                   const Matrix& currentRoot,
+                                   const bool lowerDiagonal) {
             Size i,j,k,size = targetMatrix.rows();
             Matrix result(currentRoot);
             Array variance(size, 0);
@@ -279,8 +279,7 @@ namespace QuantLib {
         }
 
         // Take a matrix and make all the diagonal entries 1.
-        const Disposable <Matrix>
-        projectToUnitDiagonalMatrix(const Matrix& M) {
+        Matrix projectToUnitDiagonalMatrix(const Matrix& M) {
             Size size = M.rows();
             QL_REQUIRE(size == M.columns(),
                        "matrix not square");
@@ -293,8 +292,7 @@ namespace QuantLib {
         }
 
         // Take a matrix and make all the eigenvalues non-negative
-        const Disposable <Matrix>
-        projectToPositiveSemidefiniteMatrix(Matrix& M) {
+        Matrix projectToPositiveSemidefiniteMatrix(Matrix& M) {
             Size size = M.rows();
             QL_REQUIRE(size == M.columns(),
                        "matrix not square");
@@ -311,10 +309,7 @@ namespace QuantLib {
 
         // implementation of the Higham algorithm to find the nearest
         // correlation matrix.
-        const Disposable <Matrix>
-        highamImplementation(const Matrix& A,
-                             const Size maxIterations,
-                             const Real& tolerance) {
+        Matrix highamImplementation(const Matrix& A, const Size maxIterations, const Real& tolerance) {
 
             Size size = A.rows();
             Matrix R, Y(A), X(A), deltaS(size, size, 0.0);
@@ -329,10 +324,12 @@ namespace QuantLib {
                 Y = projectToUnitDiagonalMatrix(X);
 
                 // convergence test
-                if (std::max(normInf(X-lastX)/normInf(X),
-                        std::max(normInf(Y-lastY)/normInf(Y),
-                                normInf(Y-X)/normInf(Y)))
-                        <= tolerance)
+                if (std::max({
+                            normInf(X-lastX)/normInf(X),
+                            normInf(Y-lastY)/normInf(Y),
+                            normInf(Y-X)/normInf(Y)
+                        })
+                    <= tolerance)
                 {
                     break;
                 }
@@ -347,21 +344,20 @@ namespace QuantLib {
 
             return Y;
         }
-
     }
 
 
-    const Disposable<Matrix> pseudoSqrt(const Matrix& matrix,
-                                        SalvagingAlgorithm::Type sa) {
+    Matrix pseudoSqrt(const Matrix& matrix, SalvagingAlgorithm::Type sa) {
         Size size = matrix.rows();
 
-        #if defined(QL_EXTRA_SAFETY_CHECKS)
+        #ifdef QL_EXTRA_SAFETY_CHECKS
         checkSymmetry(matrix);
         #else
         QL_REQUIRE(size == matrix.columns(),
                    "non square matrix: " << size << " rows, " <<
                    matrix.columns() << " columns");
         #endif
+        QL_REQUIRE(size > 0, "matrix must not be empty");
 
         // spectral (a.k.a Principal Component) analysis
         SymmetricSchurDecomposition jd(matrix);
@@ -424,6 +420,33 @@ namespace QuantLib {
               result = CholeskyDecomposition(result, true);
             }
             break;
+          case SalvagingAlgorithm::Principal: {
+              QL_REQUIRE(jd.eigenvalues().back()>=-10*QL_EPSILON,
+                         "negative eigenvalue(s) ("
+                         << std::scientific << jd.eigenvalues().back()
+                         << ")");
+
+              Array sqrtEigenvalues(size);
+              std::transform(
+                  jd.eigenvalues().begin(), jd.eigenvalues().end(),
+                  sqrtEigenvalues.begin(),
+                  [](Real lambda) -> Real {
+                      return std::sqrt(std::max<Real>(lambda, 0.0));
+                  }
+              );
+
+              for (Size i=0; i < size; ++i)
+                  std::transform(
+                       sqrtEigenvalues.begin(), sqrtEigenvalues.end(),
+                       jd.eigenvectors().row_begin(i),
+                       diagonal.column_begin(i),
+                       std::multiplies<>()
+                   );
+
+              result = jd.eigenvectors()*diagonal;
+              result = 0.5*(result + transpose(result));
+            }
+            break;
           default:
             QL_FAIL("unknown salvaging algorithm");
         }
@@ -432,19 +455,20 @@ namespace QuantLib {
     }
 
 
-    const Disposable<Matrix> rankReducedSqrt(const Matrix& matrix,
-                                             Size maxRank,
-                                             Real componentRetainedPercentage,
-                                             SalvagingAlgorithm::Type sa) {
+    Matrix rankReducedSqrt(const Matrix& matrix,
+                           Size maxRank,
+                           Real componentRetainedPercentage,
+                           SalvagingAlgorithm::Type sa) {
         Size size = matrix.rows();
 
-        #if defined(QL_EXTRA_SAFETY_CHECKS)
+        #ifdef QL_EXTRA_SAFETY_CHECKS
         checkSymmetry(matrix);
         #else
         QL_REQUIRE(size == matrix.columns(),
                    "non square matrix: " << size << " rows, " <<
                    matrix.columns() << " columns");
         #endif
+        QL_REQUIRE(size > 0, "matrix must not be empty");
 
         QL_REQUIRE(componentRetainedPercentage>0.0,
                    "no eigenvalues retained");
@@ -512,5 +536,4 @@ namespace QuantLib {
         normalizePseudoRoot(matrix, result);
         return result;
     }
-
 }

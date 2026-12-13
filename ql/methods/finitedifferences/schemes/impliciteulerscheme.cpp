@@ -12,39 +12,37 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/math/matrixutilities/gmres.hpp>
 #include <ql/math/matrixutilities/bicgstab.hpp>
+#include <ql/math/matrixutilities/gmres.hpp>
 #include <ql/methods/finitedifferences/schemes/impliciteulerscheme.hpp>
-#include <ql/functional.hpp>
+#include <functional>
+#include <utility>
 
 namespace QuantLib {
 
-    ImplicitEulerScheme::ImplicitEulerScheme(
-        const ext::shared_ptr<FdmLinearOpComposite>& map,
-        const bc_set& bcSet,
-        Real relTol,
-        SolverType solverType)
-    : dt_        (Null<Real>()),
-      iterations_(ext::make_shared<Size>(0u)),
-      relTol_    (relTol),
-      map_       (map),
-      bcSet_     (bcSet),
-      solverType_(solverType){
-    }
+    ImplicitEulerScheme::ImplicitEulerScheme(ext::shared_ptr<FdmLinearOpComposite> map,
+                                             const bc_set& bcSet,
+                                             Real relTol,
+                                             SolverType solverType)
+    : dt_(Null<Real>()), iterations_(ext::make_shared<Size>(0U)), relTol_(relTol),
+      map_(std::move(map)), bcSet_(bcSet), solverType_(solverType) {}
 
-    Disposable<Array> ImplicitEulerScheme::apply(const Array& r) const {
-        return r - dt_*map_->apply(r);
+    Array ImplicitEulerScheme::apply(const Array& r, Real theta) const {
+        return r - (theta*dt_)*map_->apply(r);
     }
 
     void ImplicitEulerScheme::step(array_type& a, Time t) {
-        using namespace ext::placeholders;
+        step(a, t, 1.0);
+    }
+
+    void ImplicitEulerScheme::step(array_type& a, Time t, Real theta) {
         QL_REQUIRE(t-dt_ > -1e-8, "a step towards negative time given");
         map_->setTime(std::max(0.0, t-dt_), t);
         bcSet_.setTime(std::max(0.0, t-dt_));
@@ -52,15 +50,11 @@ namespace QuantLib {
         bcSet_.applyBeforeSolving(*map_, a);
 
         if (map_->size() == 1) {
-            a = map_->solve_splitting(0, a, -dt_);
+            a = map_->solve_splitting(0, a, -theta*dt_);
         }
         else {
-            const ext::function<Disposable<Array>(const Array&)>
-                preconditioner(ext::bind(
-                    &FdmLinearOpComposite::preconditioner, map_, _1, -dt_));
-
-            const ext::function<Disposable<Array>(const Array&)> applyF(
-                ext::bind(&ImplicitEulerScheme::apply, this, _1));
+            auto preconditioner = [&](const Array& _a){ return map_->preconditioner(_a, -theta*dt_); };
+            auto applyF = [&](const Array& _a){ return apply(_a, theta); };
 
             if (solverType_ == BiCGstab) {
                 const BiCGStabResult result =
@@ -72,14 +66,16 @@ namespace QuantLib {
             }
             else if (solverType_ == GMRES) {
                 const GMRESResult result =
-                    QuantLib::GMRES(applyF, std::max(Size(10), a.size()/10u),
-                        relTol_, preconditioner).solve(a, a);
+                    QuantLib::GMRES(applyF, std::max(Size(10), a.size() / 10U), relTol_,
+                                    preconditioner)
+                        .solve(a, a);
 
                 (*iterations_) += result.errors.size();
                 a = result.x;
             }
-            else
+            else {
                 QL_FAIL("unknown/illegal solver type");
+}
         }
         bcSet_.applyAfterSolving(a);
     }

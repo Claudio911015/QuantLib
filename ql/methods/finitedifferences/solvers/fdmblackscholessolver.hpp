@@ -12,7 +12,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -29,6 +29,7 @@
 #include <ql/patterns/lazyobject.hpp>
 #include <ql/methods/finitedifferences/solvers/fdmsolverdesc.hpp>
 #include <ql/methods/finitedifferences/solvers/fdmbackwardsolver.hpp>
+#include <ql/methods/finitedifferences/utilities/fdmquantohelper.hpp>
 
 namespace QuantLib {
 
@@ -38,13 +39,13 @@ namespace QuantLib {
 
     class FdmBlackScholesSolver : public LazyObject {
       public:
-        FdmBlackScholesSolver(
-            const Handle<GeneralizedBlackScholesProcess>& process,
-            Real strike,
-            const FdmSolverDesc& solverDesc,
-            const FdmSchemeDesc& schemeDesc = FdmSchemeDesc::Douglas(),
-            bool localVol = false,
-            Real illegalLocalVolOverwrite = -Null<Real>());
+        FdmBlackScholesSolver(Handle<GeneralizedBlackScholesProcess> process,
+                              Real strike,
+                              FdmSolverDesc solverDesc,
+                              const FdmSchemeDesc& schemeDesc = FdmSchemeDesc::Douglas(),
+                              bool localVol = false,
+                              Real illegalLocalVolOverwrite = -Null<Real>(),
+                              Handle<FdmQuantoHelper> quantoHelper = {});
 
         Real valueAt(Real s) const;
         Real deltaAt(Real s) const;
@@ -52,7 +53,7 @@ namespace QuantLib {
         Real thetaAt(Real s) const;
 
       protected:
-        void performCalculations() const;
+        void performCalculations() const override;
 
       private:
         Handle<GeneralizedBlackScholesProcess> process_;
@@ -61,6 +62,7 @@ namespace QuantLib {
         const FdmSchemeDesc schemeDesc_;
         const bool localVol_;
         const Real illegalLocalVolOverwrite_;
+        const Handle<FdmQuantoHelper> quantoHelper_;
 
         mutable ext::shared_ptr<Fdm1DimSolver> solver_;
     };

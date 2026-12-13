@@ -10,25 +10,30 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "exchangerate.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/exchangerate.hpp>
 #include <ql/currencies/europe.hpp>
 #include <ql/currencies/america.hpp>
 #include <ql/currencies/asia.hpp>
+#include <ql/currencies/crypto.hpp>
 #include <ql/currencies/exchangeratemanager.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
-void ExchangeRateTest::testDirect() {
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
+
+BOOST_AUTO_TEST_SUITE(ExchangeRateTests)
+
+BOOST_AUTO_TEST_CASE(testDirect) {
 
     BOOST_TEST_MESSAGE("Testing direct exchange rates...");
 
@@ -39,7 +44,7 @@ void ExchangeRateTest::testDirect() {
     Money m1 = 50000.0 * EUR;
     Money m2 = 100000.0 * USD;
 
-    Money::conversionType = Money::NoConversion;
+    Money::Settings::instance().conversionType() = Money::NoConversion;
 
     Money calculated = eur_usd.exchange(m1);
     Money expected(m1.value()*eur_usd.rate(), USD);
@@ -60,7 +65,7 @@ void ExchangeRateTest::testDirect() {
     }
 }
 
-void ExchangeRateTest::testDerived() {
+BOOST_AUTO_TEST_CASE(testDerived) {
 
     BOOST_TEST_MESSAGE("Testing derived exchange rates...");
 
@@ -74,7 +79,7 @@ void ExchangeRateTest::testDerived() {
     Money m1 = 50000.0 * GBP;
     Money m2 = 100000.0 * USD;
 
-    Money::conversionType = Money::NoConversion;
+    Money::Settings::instance().conversionType() = Money::NoConversion;
 
     Money calculated = derived.exchange(m1);
     Money expected(m1.value()*eur_usd.rate()/eur_gbp.rate(), USD);
@@ -95,12 +100,11 @@ void ExchangeRateTest::testDerived() {
     }
 }
 
-void ExchangeRateTest::testDirectLookup() {
+BOOST_AUTO_TEST_CASE(testDirectLookup) {
 
     BOOST_TEST_MESSAGE("Testing lookup of direct exchange rates...");
 
     ExchangeRateManager& rateManager = ExchangeRateManager::instance();
-    rateManager.clear();
 
     Currency EUR = EURCurrency(), USD = USDCurrency();
 
@@ -112,7 +116,7 @@ void ExchangeRateTest::testDirectLookup() {
     Money m1 = 50000.0 * EUR;
     Money m2 = 100000.0 * USD;
 
-    Money::conversionType = Money::NoConversion;
+    Money::Settings::instance().conversionType() = Money::NoConversion;
 
     ExchangeRate eur_usd = rateManager.lookup(EUR, USD,
                                               Date(4,August,2004),
@@ -165,12 +169,11 @@ void ExchangeRateTest::testDirectLookup() {
     }
 }
 
-void ExchangeRateTest::testTriangulatedLookup() {
+BOOST_AUTO_TEST_CASE(testTriangulatedLookup) {
 
     BOOST_TEST_MESSAGE("Testing lookup of triangulated exchange rates...");
 
     ExchangeRateManager& rateManager = ExchangeRateManager::instance();
-    rateManager.clear();
 
     Currency EUR = EURCurrency(), USD = USDCurrency(), ITL = ITLCurrency();
 
@@ -182,7 +185,7 @@ void ExchangeRateTest::testTriangulatedLookup() {
     Money m1 = 50000000.0 * ITL;
     Money m2 = 100000.0 * USD;
 
-    Money::conversionType = Money::NoConversion;
+    Money::Settings::instance().conversionType() = Money::NoConversion;
 
     ExchangeRate itl_usd = rateManager.lookup(ITL, USD,
                                               Date(4,August,2004));
@@ -231,7 +234,7 @@ void ExchangeRateTest::testTriangulatedLookup() {
     }
 }
 
-void ExchangeRateTest::testSmartLookup() {
+BOOST_AUTO_TEST_CASE(testSmartLookup) {
 
     BOOST_TEST_MESSAGE("Testing lookup of derived exchange rates...");
 
@@ -239,7 +242,6 @@ void ExchangeRateTest::testSmartLookup() {
              CHF = CHFCurrency(), SEK = SEKCurrency(), JPY = JPYCurrency();
 
     ExchangeRateManager& rateManager = ExchangeRateManager::instance();
-    rateManager.clear();
 
     ExchangeRate eur_usd1 = ExchangeRate(EUR, USD, 1.1983);
     ExchangeRate eur_usd2 = ExchangeRate(USD, EUR, 1.0/1.2042);
@@ -273,7 +275,7 @@ void ExchangeRateTest::testSmartLookup() {
     Money m5 = 100000.0 * SEK;
     Money m6 = 100000.0 * JPY;
 
-    Money::conversionType = Money::NoConversion;
+    Money::Settings::instance().conversionType() = Money::NoConversion;
 
     // two-rate chain
 
@@ -374,13 +376,88 @@ void ExchangeRateTest::testSmartLookup() {
     }
 }
 
-test_suite* ExchangeRateTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Exchange-rate tests");
-    suite->add(QUANTLIB_TEST_CASE(&ExchangeRateTest::testDirect));
-    suite->add(QUANTLIB_TEST_CASE(&ExchangeRateTest::testDerived));
-    suite->add(QUANTLIB_TEST_CASE(&ExchangeRateTest::testDirectLookup));
-    suite->add(QUANTLIB_TEST_CASE(&ExchangeRateTest::testTriangulatedLookup));
-    suite->add(QUANTLIB_TEST_CASE(&ExchangeRateTest::testSmartLookup));
-    return suite;
+BOOST_AUTO_TEST_CASE(testCurrenciesWithSameNumericCode) {
+
+    BOOST_TEST_MESSAGE("Testing lookup of currencies sharing a numeric code...");
+
+    ExchangeRateManager& rateManager = ExchangeRateManager::instance();
+
+    // CNH has no ISO numeric code of its own and uses the one of CNY
+    Currency USD = USDCurrency(), CNY = CNYCurrency(), CNH = CNHCurrency();
+
+    ExchangeRate usd_cny = ExchangeRate(USD, CNY, 7.1012);
+    ExchangeRate usd_cnh = ExchangeRate(USD, CNH, 7.1236);
+    rateManager.add(usd_cny);
+    rateManager.add(usd_cnh);
+
+    Money::Settings::instance().conversionType() = Money::NoConversion;
+
+    Date today = Settings::instance().evaluationDate();
+    Money m = 100000.0 * USD;
+
+    Money calculated = rateManager.lookup(USD, CNY, today).exchange(m);
+    Money expected(m.value()*usd_cny.rate(), CNY);
+
+    if (calculated.currency() != CNY || !close(calculated,expected)) {
+        BOOST_ERROR("Wrong result: \n"
+                    << "    expected:   " << expected << "\n"
+                    << "    calculated: " << calculated);
+    }
+
+    calculated = rateManager.lookup(USD, CNH, today).exchange(m);
+    expected = Money(m.value()*usd_cnh.rate(), CNH);
+
+    if (calculated.currency() != CNH || !close(calculated,expected)) {
+        BOOST_ERROR("Wrong result: \n"
+                    << "    expected:   " << expected << "\n"
+                    << "    calculated: " << calculated);
+    }
+
+    // a CNY rate must not be returned for CNH
+    rateManager.clear();
+    rateManager.add(usd_cny);
+    BOOST_CHECK_EXCEPTION(rateManager.lookup(USD, CNH, today), Error,
+        ExpectedErrorMessage("no conversion available from USD to CNH for September 16th, 2015"));
 }
 
+BOOST_AUTO_TEST_CASE(testCryptoCurrencyLookup) {
+
+    BOOST_TEST_MESSAGE("Testing lookup of derived exchange rates for cryptocurrencies...");
+
+    ExchangeRateManager& rateManager = ExchangeRateManager::instance();
+
+    Currency EUR = EURCurrency(), USD = USDCurrency(), BTC = BTCCurrency();
+
+    ExchangeRate btc_usd = ExchangeRate(BTC, USD, 89250.0);
+    ExchangeRate eur_usd = ExchangeRate(EUR, USD, 1.1547);
+    rateManager.add(btc_usd);
+    rateManager.add(eur_usd);
+
+    Money::Settings::instance().conversionType() = Money::NoConversion;
+
+    Date today = Settings::instance().evaluationDate();
+    Money m1 = 100000.0 * EUR;
+    Money m2 = 2.0 * BTC;
+
+    Money calculated = rateManager.lookup(EUR, BTC, today).exchange(m1);
+    Money expected(m1.value()*eur_usd.rate()/btc_usd.rate(), BTC);
+
+    if (!close(calculated,expected)) {
+        BOOST_ERROR("Wrong result: \n"
+                    << "    expected:   " << expected << "\n"
+                    << "    calculated: " << calculated);
+    }
+
+    calculated = rateManager.lookup(BTC, EUR, today).exchange(m2);
+    expected = Money(m2.value()*btc_usd.rate()/eur_usd.rate(), EUR);
+
+    if (!close(calculated,expected)) {
+        BOOST_ERROR("Wrong result: \n"
+                    << "    expected:   " << expected << "\n"
+                    << "    calculated: " << calculated);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

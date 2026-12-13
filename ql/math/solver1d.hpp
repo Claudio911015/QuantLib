@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -66,9 +66,7 @@ namespace QuantLib {
     template <class Impl>
     class Solver1D : public CuriouslyRecurringTemplate<Impl> {
       public:
-        Solver1D()
-        : maxEvaluations_(MAX_FUNCTION_EVALUATIONS),
-          lowerBoundEnforced_(false), upperBoundEnforced_(false) {}
+        Solver1D() = default;
         //! \name Modifiers
         //@{
         /*! This method returns the zero of the function \f$ f \f$,
@@ -100,9 +98,9 @@ namespace QuantLib {
             fxMax_ = f(root_);
 
             // monotonically crescent bias, as in optionValue(volatility)
-            if (close(fxMax_,0.0))
+            if (close(fxMax_,0.0)) {
                 return root_;
-            else if (fxMax_ > 0.0) {
+            } else if (fxMax_ > 0.0) {
                 xMin_ = enforceBounds_(root_ - step);
                 fxMin_ = f(xMin_);
                 xMax_ = root_;
@@ -225,12 +223,12 @@ namespace QuantLib {
         //@}
       protected:
         mutable Real root_, xMin_, xMax_, fxMin_, fxMax_;
-        Size maxEvaluations_;
+        Size maxEvaluations_ = MAX_FUNCTION_EVALUATIONS;
         mutable Size evaluationNumber_;
       private:
         Real enforceBounds_(Real x) const;
-        Real lowerBound_, upperBound_;
-        bool lowerBoundEnforced_, upperBoundEnforced_;
+        Real lowerBound_{}, upperBound_{};
+        bool lowerBoundEnforced_ = false, upperBoundEnforced_ = false;
     };
 
 

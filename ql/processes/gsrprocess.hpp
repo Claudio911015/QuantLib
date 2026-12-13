@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -39,33 +39,43 @@ namespace QuantLib {
     /*! \ingroup processes */
     class GsrProcess : public ForwardMeasureProcess1D {
       public:
-        GsrProcess(const Array &times, const Array &vols,
-                   const Array &reversions, const Real T = 60.0,
-                   const Date &referenceDate = Null<Date>(), const DayCounter &dc = DayCounter());
+        GsrProcess(Array times,
+                   Array vols,
+                   Array reversions,
+                   Real T = 60.0,
+                   const Date& referenceDate = Date(),
+                   DayCounter dc = DayCounter());
         //! \name StochasticProcess1D interface
         //@{
-        Real x0() const;
-        Real drift(Time t, Real x) const;
-        Real diffusion(Time t, Real) const;
-        Real expectation(Time t0, Real x0, Time dt) const;
-        Real stdDeviation(Time t0, Real x0, Time dt) const;
-        Real variance(Time t0, Real, Time dt) const;
-        Real time(const Date& d) const;
+        Real x0() const override;
+        Real drift(Time t, Real x) const override;
+        Real diffusion(Time t, Real) const override;
+        Real expectation(Time t0, Real x0, Time dt) const override;
+        Real stdDeviation(Time t0, Real x0, Time dt) const override;
+        Real variance(Time t0, Real, Time dt) const override;
+        Real time(const Date& d) const override;
         //@}
         //! \name ForwardMeasureProcess1D interface
-        void setForwardMeasureTime(Time t);
+        //@{
+        void setForwardMeasureTime(Time t) override;
         //@}
         //! additional inspectors
+        //@{
         Real sigma(Time t) const;
         Real reversion(Time t) const;
         Real y(Time t) const;
         Real G(Time t, Time T, Real x) const;
+        //@}
         //! reset cache
         void flushCache() const;
 
       private:
-        void checkT(const Time t) const;
-        const detail::GsrProcessCore core_;
+        friend class Gsr;
+        void setTimes(Array times) { core_.setTimes(std::move(times)); }
+        void setVols(Array vols) { core_.setVols(std::move(vols)); }
+        void setReversions(Array reversions) { core_.setReversions(std::move(reversions)); }
+        void checkT(Time t) const;
+        detail::GsrProcessCore core_;
         Date referenceDate_;
         DayCounter dc_;
     };
@@ -73,7 +83,7 @@ namespace QuantLib {
     // inline definitions
 
     inline void GsrProcess::setForwardMeasureTime(Time t) {
-        flushCache();
+        core_.setForwardMeasureTime(t); // keeps core T_ in sync; also flushes cache
         ForwardMeasureProcess1D::setForwardMeasureTime(t);
     }
 

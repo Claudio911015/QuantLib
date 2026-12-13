@@ -7,6 +7,7 @@
  Copyright (C) 2015, 2016, 2017 Peter Caspers
  Copyright (C) 2017 Paul Giltinan
  Copyright (C) 2017 Werner Kuerzinger
+ Copyright (C) 2020 Marcin Rybacki
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -15,7 +16,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -29,16 +30,17 @@
 #ifndef quantlib_pricers_black_swaption_hpp
 #define quantlib_pricers_black_swaption_hpp
 
-#include <ql/instruments/swaption.hpp>
-#include <ql/termstructures/volatility/swaption/swaptionvolstructure.hpp>
-#include <ql/pricingengines/blackformula.hpp>
-#include <ql/termstructures/volatility/swaption/swaptionconstantvol.hpp>
-#include <ql/time/calendars/nullcalendar.hpp>
-#include <ql/pricingengines/swap/discountingswapengine.hpp>
-#include <ql/indexes/iborindex.hpp>
-#include <ql/cashflows/fixedratecoupon.hpp>
 #include <ql/cashflows/cashflows.hpp>
+#include <ql/cashflows/fixedratecoupon.hpp>
 #include <ql/exercise.hpp>
+#include <ql/indexes/iborindex.hpp>
+#include <ql/instruments/swaption.hpp>
+#include <ql/pricingengines/blackformula.hpp>
+#include <ql/pricingengines/swap/discountingswapengine.hpp>
+#include <ql/termstructures/volatility/swaption/swaptionconstantvol.hpp>
+#include <ql/termstructures/volatility/swaption/swaptionvolstructure.hpp>
+#include <ql/time/calendars/nullcalendar.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -52,20 +54,20 @@ namespace QuantLib {
     class BlackStyleSwaptionEngine : public Swaption::engine {
       public:
         enum CashAnnuityModel { SwapRate, DiscountCurve };
-        BlackStyleSwaptionEngine(const Handle<YieldTermStructure>& discountCurve,
-                            Volatility vol,
-                            const DayCounter& dc = Actual365Fixed(),
-                            Real displacement = 0.0,
-                            CashAnnuityModel model = DiscountCurve);
-        BlackStyleSwaptionEngine(const Handle<YieldTermStructure>& discountCurve,
-                            const Handle<Quote>& vol,
-                            const DayCounter& dc = Actual365Fixed(),
-                            Real displacement = 0.0,
-                            CashAnnuityModel model = DiscountCurve);
-        BlackStyleSwaptionEngine(const Handle<YieldTermStructure>& discountCurve,
-                                 const Handle<SwaptionVolatilityStructure>& vol,
+        BlackStyleSwaptionEngine(Handle<YieldTermStructure> discountCurve,
+                                 Volatility vol,
+                                 const DayCounter& dc = Actual365Fixed(),
+                                 Real displacement = 0.0,
                                  CashAnnuityModel model = DiscountCurve);
-        void calculate() const;
+        BlackStyleSwaptionEngine(Handle<YieldTermStructure> discountCurve,
+                                 const Handle<Quote>& vol,
+                                 const DayCounter& dc = Actual365Fixed(),
+                                 Real displacement = 0.0,
+                                 CashAnnuityModel model = DiscountCurve);
+        BlackStyleSwaptionEngine(Handle<YieldTermStructure> discountCurve,
+                                 Handle<SwaptionVolatilityStructure> vol,
+                                 CashAnnuityModel model = DiscountCurve);
+        void calculate() const override;
         Handle<YieldTermStructure> termStructure() { return discountCurve_; }
         Handle<SwaptionVolatilityStructure> volatility() { return vol_; }
 
@@ -77,7 +79,7 @@ namespace QuantLib {
 
     // shifted lognormal type engine
     struct Black76Spec {
-        static const VolatilityType type = ShiftedLognormal;
+        static constexpr VolatilityType type = ShiftedLognormal;
         Real value(const Option::Type type, const Real strike,
                    const Real atmForward, const Real stdDev, const Real annuity,
                    const Real displacement) {
@@ -91,11 +93,17 @@ namespace QuantLib {
                    blackFormulaStdDevDerivative(strike, atmForward, stdDev,
                                                 annuity, displacement);
         }
+        Real delta(const Option::Type type, const Real strike,
+                   const Real atmForward, const Real stdDev, const Real annuity,
+                   const Real displacement) {
+            return blackFormulaForwardDerivative(type, strike, atmForward, stdDev,
+                                                 annuity, displacement);
+        }
     };
 
     // normal type engine
     struct BachelierSpec {
-        static const VolatilityType type = Normal;
+        static constexpr VolatilityType type = Normal;
         Real value(const Option::Type type, const Real strike,
                    const Real atmForward, const Real stdDev, const Real annuity,
                    const Real) {
@@ -107,6 +115,12 @@ namespace QuantLib {
             return std::sqrt(exerciseTime) *
                    bachelierBlackFormulaStdDevDerivative(
                        strike, atmForward, stdDev, annuity);
+        }
+        Real delta(const Option::Type type, const Real strike,
+                   const Real atmForward, const Real stdDev, const Real annuity,
+                   const Real) {
+            return bachelierBlackFormulaForwardDerivative(
+                type, strike, atmForward, stdDev, annuity);
         }
     };
 
@@ -164,92 +178,100 @@ namespace QuantLib {
 
     namespace detail {
 
-    template<class Spec>
-    BlackStyleSwaptionEngine<Spec>::BlackStyleSwaptionEngine(
-        const Handle<YieldTermStructure> &discountCurve, Volatility vol,
-        const DayCounter &dc, Real displacement, CashAnnuityModel model)
-        : discountCurve_(discountCurve),
-          vol_(ext::shared_ptr<SwaptionVolatilityStructure>(
-              new ConstantSwaptionVolatility(0, NullCalendar(), Following, vol,
-                                             dc, Spec().type, displacement))),
+        template <class Spec>
+        BlackStyleSwaptionEngine<Spec>::BlackStyleSwaptionEngine(
+            Handle<YieldTermStructure> discountCurve,
+            Volatility vol,
+            const DayCounter& dc,
+            Real displacement,
+            CashAnnuityModel model)
+        : discountCurve_(std::move(discountCurve)),
+          vol_(ext::make_shared<ConstantSwaptionVolatility>(
+              0, NullCalendar(), Following, vol, dc, Spec().type, displacement)),
           model_(model) {
-        registerWith(discountCurve_);
-    }
+            registerWith(discountCurve_);
+        }
 
-    template<class Spec>
-    BlackStyleSwaptionEngine<Spec>::BlackStyleSwaptionEngine(
-        const Handle<YieldTermStructure> &discountCurve,
-        const Handle<Quote> &vol, const DayCounter &dc, Real displacement,
-        CashAnnuityModel model)
-        : discountCurve_(discountCurve),
-          vol_(ext::shared_ptr<SwaptionVolatilityStructure>(
-              new ConstantSwaptionVolatility(0, NullCalendar(), Following, vol,
-                                             dc, Spec().type, displacement))),
+        template <class Spec>
+        BlackStyleSwaptionEngine<Spec>::BlackStyleSwaptionEngine(
+            Handle<YieldTermStructure> discountCurve,
+            const Handle<Quote>& vol,
+            const DayCounter& dc,
+            Real displacement,
+            CashAnnuityModel model)
+        : discountCurve_(std::move(discountCurve)),
+          vol_(ext::make_shared<ConstantSwaptionVolatility>(
+              0, NullCalendar(), Following, vol, dc, Spec().type, displacement)),
           model_(model) {
-        registerWith(discountCurve_);
-        registerWith(vol_);
-    }
+            registerWith(discountCurve_);
+            registerWith(vol_);
+        }
 
-    template<class Spec>
-    BlackStyleSwaptionEngine<Spec>::BlackStyleSwaptionEngine(
-        const Handle<YieldTermStructure> &discountCurve,
-        const Handle<SwaptionVolatilityStructure> &volatility,
-        CashAnnuityModel model)
-        : discountCurve_(discountCurve), vol_(volatility),
-          model_(model) {
-        registerWith(discountCurve_);
-        registerWith(vol_);
-    }
+        template <class Spec>
+        BlackStyleSwaptionEngine<Spec>::BlackStyleSwaptionEngine(
+            Handle<YieldTermStructure> discountCurve,
+            Handle<SwaptionVolatilityStructure> volatility,
+            CashAnnuityModel model)
+        : discountCurve_(std::move(discountCurve)), vol_(std::move(volatility)), model_(model) {
+            registerWith(discountCurve_);
+            registerWith(vol_);
+        }
 
     template<class Spec>
     void BlackStyleSwaptionEngine<Spec>::calculate() const {
         static const Spread basisPoint = 1.0e-4;
 
+        QL_REQUIRE(arguments_.exercise->type() == Exercise::European,
+                   "not a European option");
+
         Date exerciseDate = arguments_.exercise->date(0);
 
-        // the part of the swap preceding exerciseDate should be truncated
-        // to avoid taking into account unwanted cashflows
-        // for the moment we add a check avoiding this situation
-        VanillaSwap swap = *arguments_.swap;
-        const Leg& fixedLeg = swap.fixedLeg();
+        // The part of the swap preceding exerciseDate should be truncated to avoid taking into
+        // account unwanted cashflows. For the moment we add a check avoiding this situation.
+        // Furthermore, we take a copy of the underlying swap. This avoids notifying the swaption
+        // when we set a pricing engine on the swap below.
+        auto swap = arguments_.swap;
+
+        const Leg& fixedLeg = swap->fixedLeg();
         ext::shared_ptr<FixedRateCoupon> firstCoupon =
             ext::dynamic_pointer_cast<FixedRateCoupon>(fixedLeg[0]);
         QL_REQUIRE(firstCoupon->accrualStartDate() >= exerciseDate,
                    "swap start (" << firstCoupon->accrualStartDate() << ") before exercise date ("
                                   << exerciseDate << ") not supported in Black swaption engine");
 
-        Rate strike = swap.fixedRate();
+        Rate strike = swap->fixedRate();
 
         // using the discounting curve
         // swap.iborIndex() might be using a different forwarding curve
-        swap.setPricingEngine(ext::shared_ptr<PricingEngine>(new
-            DiscountingSwapEngine(discountCurve_, false)));
-        Rate atmForward = swap.fairRate();
+        auto engine = ext::make_shared<DiscountingSwapEngine>(discountCurve_, false);
+        ObservableSettings::instance().disableUpdates();
+        swap->setPricingEngine(engine);
+        ObservableSettings::instance().enableUpdates();
+        Date valuation_date = results_.valuationDate  = swap->valuationDate();
+        Rate atmForward = swap->fairRate();
 
         // Volatilities are quoted for zero-spreaded swaps.
         // Therefore, any spread on the floating leg must be removed
         // with a corresponding correction on the fixed leg.
-        if (swap.spread()!=0.0) {
-            Spread correction = swap.spread() *
-                std::fabs(swap.floatingLegBPS()/swap.fixedLegBPS());
+        Real spread = swap->spread();
+        if (spread!=0.0) {
+            Spread correction =
+                spread * std::fabs(swap->floatingLegBPS() / swap->fixedLegBPS());
             strike -= correction;
             atmForward -= correction;
             results_.additionalResults["spreadCorrection"] = correction;
         } else {
-            results_.additionalResults["spreadCorrection"] = 0.0;
+            results_.additionalResults["spreadCorrection"] = Real(0.0);
         }
         results_.additionalResults["strike"] = strike;
         results_.additionalResults["atmForward"] = atmForward;
 
-        // using the discounting curve
-        swap.setPricingEngine(ext::shared_ptr<PricingEngine>(
-                           new DiscountingSwapEngine(discountCurve_, false)));
         Real annuity;
         if (arguments_.settlementType == Settlement::Physical ||
             (arguments_.settlementType == Settlement::Cash &&
              arguments_.settlementMethod ==
                  Settlement::CollateralizedCashPrice)) {
-            annuity = std::fabs(swap.fixedLegBPS()) / basisPoint;
+            annuity = std::fabs(swap->fixedLegBPS()) / basisPoint;
         } else if (arguments_.settlementType == Settlement::Cash &&
                    arguments_.settlementMethod == Settlement::ParYieldCurve) {
             DayCounter dayCount = firstCoupon->dayCounter();
@@ -257,11 +279,16 @@ namespace QuantLib {
             // to the swap start date
             Date discountDate = model_ == DiscountCurve
                                     ? firstCoupon->accrualStartDate()
-                                    : discountCurve_->referenceDate();
-            Real fixedLegCashBPS = CashFlows::bps(
-                fixedLeg,
-                InterestRate(atmForward, dayCount, Compounded, Annual), false,
-                discountDate);
+                                    : valuation_date;
+            Frequency freq = Annual;
+            const Schedule& fixedSchedule = swap->fixedSchedule();
+            if (fixedSchedule.hasTenor()) {
+                freq = fixedSchedule.tenor().frequency();
+            }
+            Real fixedLegCashBPS =
+                CashFlows::bps(fixedLeg,
+                        InterestRate(atmForward, dayCount, Compounded, freq),
+                        false, discountDate);
             annuity = std::fabs(fixedLegCashBPS / basisPoint) *
                       discountCurve_->discount(discountDate);
         } else {
@@ -269,13 +296,16 @@ namespace QuantLib {
         }
         results_.additionalResults["annuity"] = annuity;
 
-        Time swapLength =  vol_->swapLength(swap.floatingSchedule().dates().front(),
-                                            swap.floatingSchedule().dates().back());
+        const Schedule& floatingSchedule = swap->floatingSchedule();
+        Time swapLength =  vol_->swapLength(floatingSchedule.dates().front(),
+                                            floatingSchedule.dates().back());
+
+        // swapLength is rounded to whole months. To ensure we can read a variance
+        // and a shift from vol_ we floor swapLength at 1/12 here therefore.
+        swapLength = std::max(swapLength, 1.0 / 12.0);
         results_.additionalResults["swapLength"] = swapLength;
 
-        Real variance = vol_->blackVariance(exerciseDate,
-                                                   swapLength,
-                                                   strike);
+        Real variance = vol_->blackVariance(exerciseDate, swapLength, strike);
 
         Real displacement =
             vol_->volatilityType() == ShiftedLognormal ?
@@ -283,14 +313,17 @@ namespace QuantLib {
 
         Real stdDev = std::sqrt(variance);
         results_.additionalResults["stdDev"] = stdDev;
-        Option::Type w = (arguments_.type==VanillaSwap::Payer) ?
-                                                Option::Call : Option::Put;
-        results_.value = Spec().value(w, strike, atmForward, stdDev, annuity,
-                                                                displacement);
+        Option::Type w = (swap->type() == Swap::Payer) ? Option::Call : Option::Put;
+        results_.value = Spec().value(w, strike, atmForward, stdDev, annuity, displacement);
 
         Time exerciseTime = vol_->timeFromReference(exerciseDate);
         results_.additionalResults["vega"] = Spec().vega(
             strike, atmForward, stdDev, exerciseTime, annuity, displacement);
+        results_.additionalResults["delta"] = Spec().delta(
+            w, strike, atmForward, stdDev, annuity, displacement);
+        results_.additionalResults["timeToExpiry"] = exerciseTime;
+        results_.additionalResults["impliedVolatility"] = Real(stdDev / std::sqrt(exerciseTime));
+        results_.additionalResults["forwardPrice"] = Real(results_.value / discountCurve_->discount(exerciseDate));
     }
 
     }  // namespace detail

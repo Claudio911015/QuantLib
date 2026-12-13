@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2017 Klaus Spanderen
+ Copyright (C) 2022 Ignacio Anguita
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -18,6 +19,7 @@
 */
 
 #include <ql/math/functional.hpp>
+#include <ql/models/equity/hestonsmallsigmaexpansion.hpp>
 #include <ql/pricingengines/vanilla/coshestonengine.hpp>
 
 namespace QuantLib {
@@ -83,6 +85,20 @@ namespace QuantLib {
 
         const Real a = x + cum1 - L_*w;
         const Real b = x + cum1 + L_*w;
+        
+        // Check if it exceeds the truncation bound
+        
+        if (x >= b/2 || x <= a/2) {
+            //returns lower/upper bounds
+            if (payoff->optionType() == Option::Put)
+                results_.value = std::max(-spot*qf+k*df,0.0);
+            else if (payoff->optionType() == Option::Call)
+           	    results_.value = std::max(spot*qf-k*df,0.0);
+       	    else
+                QL_FAIL("unknown payoff type");
+            return;
+        }
+		
 
         const Real d = 1.0/(b-a);
 
@@ -98,15 +114,16 @@ namespace QuantLib {
                      *std::exp(std::complex<Real>(0, r*(x-a)))).real();
         }
 
-        if (payoff->optionType() == Option::Put)
+        if (payoff->optionType() == Option::Put) {
             results_.value = k*df*s;
-        else if (payoff->optionType() == Option::Call) {
+        } else if (payoff->optionType() == Option::Call) {
             const DiscountFactor qf
                 = process->dividendYield()->discount(maturityDate);
             results_.value = spot*qf - k*df*(1-s);
         }
-        else
+        else {
             QL_FAIL("unknown payoff type");
+}
     }
 
     Real COSHestonEngine::muT(Time t) const {
@@ -116,22 +133,32 @@ namespace QuantLib {
 
     std::complex<Real> COSHestonEngine::chF(Real u, Real t)
     const {
-        const Real sigma2 = sigma_*sigma_;
+        // as sigma -> 0 the v0/sigma^2 and kappa*theta/sigma^2 prefactors
+        // below multiply differences that themselves vanish like O(sigma^2),
+        // so naive evaluation loses precision catastrophically; the
+        // single-segment, zero-boundary expansion avoids this.
+        if (sigma_ > 1e-6 || kappa_ < 1e-8) {
+            const Real sigma2 = sigma_*sigma_;
 
-        const std::complex<Real> D = std::sqrt(
-            square<std::complex<Real> >()(
-                std::complex<Real>(kappa_, -rho_*sigma_*u))
-            + std::complex<Real>(u*u, u)*sigma2);
+            const std::complex<Real> D = std::sqrt(
+                squared(std::complex<Real>(kappa_, -rho_*sigma_*u))
+                + std::complex<Real>(u*u, u)*sigma2);
 
-        const std::complex<Real> g(kappa_, -rho_*sigma_*u);
+            const std::complex<Real> g(kappa_, -rho_*sigma_*u);
 
-        const std::complex<Real> G = (g-D)/(g+D);
+            const std::complex<Real> G = (g-D)/(g+D);
 
-        return std::exp(
-              v0_/(sigma2)*(1.0-std::exp(-D*t))/(1.0-G*std::exp(-D*t))
-             *(g-D) + kappa_*theta_/sigma2*((g-D)*t
-                -2.0*std::log((1.0-G*std::exp(-D*t))/(1.0-G)))
-            );
+            return std::exp(
+                  v0_/sigma2*(1.0-std::exp(-D*t))/(1.0-G*std::exp(-D*t))
+                 *(g-D) + kappa_*theta_/sigma2*((g-D)*t
+                    -2.0*std::log((1.0-G*std::exp(-D*t))/(1.0-G)))
+                );
+        } else {
+            const auto [Dc, Cc] = detail::hestonSmallSigmaStep(
+                kappa_, theta_, sigma_, rho_, t,
+                std::complex<Real>(u, 0.0), std::complex<Real>(0.0, 0.0));
+            return std::exp(v0_*Dc + Cc);
+        }
    }
 
    /*
@@ -270,7 +297,19 @@ namespace QuantLib {
            3*kappa_*sigma3*(sigma_*t*(-9*theta_ + v0_) + 10*rho_*(6*theta_
            + v0_)))))/(64.*std::exp(4*kappa_*t)*kappa7);
    }
+
+   Real COSHestonEngine::mu(Time t) const {
+       return c1(t);
+   }
+   Real COSHestonEngine::var(Time t) const {
+       return c2(t);
+   }
+   Real COSHestonEngine::skew(Time t) const {
+       return c3(t)/std::pow(c2(t), 1.5);
+   }
+   Real COSHestonEngine::kurtosis(Time t) const {
+       return c4(t)/squared(c2(t));
+   }
+
 }
-
-
 

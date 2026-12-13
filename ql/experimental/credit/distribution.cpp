@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -19,11 +19,10 @@
 
 /*! \file distribution.cpp
     \brief Discretized probability density and cumulative probability
- */
+*/
 
 #include <ql/experimental/credit/distribution.hpp>
 #include <ql/math/comparison.hpp>
-#include <ql/math/functional.hpp>
 #include <ql/errors.hpp>
 #include <algorithm>
 #include <functional>
@@ -79,8 +78,8 @@ namespace QuantLib {
     void Distribution::add (Real value) {
     //-------------------------------------------------------------------------
         isNormalized_ = false;
-        if (value < x_.front()) underFlow_++;
-        else {
+        if (value < x_.front()) { underFlow_++;
+        } else {
             for (Size i = 0; i < count_.size(); i++) {
                 if (x_[i] + dx_[i] > value) {
                     count_[i]++;
@@ -215,14 +214,6 @@ namespace QuantLib {
         int i = locate (a);
         int j = locate (b);
         return cumulativeExcessProbability_[j]-cumulativeExcessProbability_[i];
-
-        Real integral = 0.0;
-        for (int i = 0; i < size_; i++) {
-            if (x_[i] >= b) break;
-            if (x_[i] >= a)
-                integral += dx_[i] * excessProbability_[i];
-        }
-        return integral;
     }
 
     //-------------------------------------------------------------------------
@@ -263,9 +254,7 @@ namespace QuantLib {
         }
 
         // remove losses over detachment point:
-        std::vector<Real>::iterator detachPosit = 
-            std::find_if(x_.begin(), x_.end(), 
-                         greater_than<Real>(detachmentPoint));
+        auto detachPosit = std::find_if(x_.begin(), x_.end(), [=](Real x){ return x > detachmentPoint; });
         if(detachPosit != x_.end())
             x_.erase(detachPosit + 1, x_.end());
 
@@ -277,9 +266,8 @@ namespace QuantLib {
         dx_.erase(dx_.begin() + size_, dx_.end());
 
         // truncate
-        for (Size i = 0; i < x_.size(); i++) {
-            x_[i] = std::min(std::max(x_[i] - attachmentPoint, 0.), 
-                detachmentPoint - attachmentPoint);
+        for (Real& i : x_) {
+            i = std::min(std::max(i - attachmentPoint, 0.), detachmentPoint - attachmentPoint);
         }
 
         density_.clear(); 

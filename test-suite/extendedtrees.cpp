@@ -11,16 +11,18 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "extendedtrees.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
+#include <ql/shared_ptr.hpp>
 #include <ql/time/daycounters/actual360.hpp>
+#include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/instruments/europeanoption.hpp>
 #include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/pricingengines/vanilla/binomialengine.hpp>
@@ -28,12 +30,16 @@
 #include <ql/termstructures/yield/flatforward.hpp>
 #include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
 #include <ql/utilities/dataformatters.hpp>
-#include <boost/progress.hpp>
 #include <map>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
+
+BOOST_AUTO_TEST_SUITE(ExtendedTreesTests)
+
+#undef REPORT_FAILURE
 #define REPORT_FAILURE(greekName, payoff, exercise, s, q, r, today, \
                        v, expected, calculated, error, tolerance) \
     BOOST_ERROR(exerciseTypeToString(exercise) << " " \
@@ -51,203 +57,179 @@ using namespace boost::unit_test_framework;
                << "    error:            " << error << "\n" \
                << "    tolerance:        " << tolerance);
 
-namespace {
+// utilities
 
-    // utilities
+enum EngineType { Analytic,
+                  JR, CRR, EQP, TGEO, TIAN, LR, JOSHI };
 
-    enum EngineType { Analytic,
-                      JR, CRR, EQP, TGEO, TIAN, LR, JOSHI };
-
-    ext::shared_ptr<GeneralizedBlackScholesProcess>
-    makeProcess(const ext::shared_ptr<Quote>& u,
-                const ext::shared_ptr<YieldTermStructure>& q,
-                const ext::shared_ptr<YieldTermStructure>& r,
-                const ext::shared_ptr<BlackVolTermStructure>& vol) {
-        return ext::make_shared<BlackScholesMertonProcess>(
+ext::shared_ptr<GeneralizedBlackScholesProcess>
+makeProcess(const ext::shared_ptr<Quote>& u,
+            const ext::shared_ptr<YieldTermStructure>& q,
+            const ext::shared_ptr<YieldTermStructure>& r,
+            const ext::shared_ptr<BlackVolTermStructure>& vol) {
+    return ext::make_shared<BlackScholesMertonProcess>(
            Handle<Quote>(u),
-                                         Handle<YieldTermStructure>(q),
-                                         Handle<YieldTermStructure>(r),
-                                         Handle<BlackVolTermStructure>(vol));
-    }
+           Handle<YieldTermStructure>(q),
+           Handle<YieldTermStructure>(r),
+           Handle<BlackVolTermStructure>(vol));
+}
 
-    ext::shared_ptr<VanillaOption>
-    makeOption(const ext::shared_ptr<StrikedTypePayoff>& payoff,
-               const ext::shared_ptr<Exercise>& exercise,
-               const ext::shared_ptr<Quote>& u,
-               const ext::shared_ptr<YieldTermStructure>& q,
-               const ext::shared_ptr<YieldTermStructure>& r,
-               const ext::shared_ptr<BlackVolTermStructure>& vol,
-               EngineType engineType,
-               Size binomialSteps) {
+ext::shared_ptr<VanillaOption>
+makeOption(const ext::shared_ptr<StrikedTypePayoff>& payoff,
+           const ext::shared_ptr<Exercise>& exercise,
+           const ext::shared_ptr<Quote>& u,
+           const ext::shared_ptr<YieldTermStructure>& q,
+           const ext::shared_ptr<YieldTermStructure>& r,
+           const ext::shared_ptr<BlackVolTermStructure>& vol,
+           EngineType engineType,
+           Size binomialSteps) {
 
-        ext::shared_ptr<GeneralizedBlackScholesProcess> stochProcess =
-            makeProcess(u,q,r,vol);
+    ext::shared_ptr<GeneralizedBlackScholesProcess> stochProcess =
+        makeProcess(u,q,r,vol);
 
-        ext::shared_ptr<PricingEngine> engine;
-        switch (engineType) {
-          case Analytic:
-            engine = ext::shared_ptr<PricingEngine>(
+    ext::shared_ptr<PricingEngine> engine;
+    switch (engineType) {
+      case Analytic:
+        engine = ext::shared_ptr<PricingEngine>(
                                     new AnalyticEuropeanEngine(stochProcess));
-            break;
-          case JR:
-            engine = ext::shared_ptr<PricingEngine>(
+        break;
+      case JR:
+        engine = ext::shared_ptr<PricingEngine>(
                 new BinomialVanillaEngine<ExtendedJarrowRudd>(stochProcess,
                                                               binomialSteps));
-            break;
-          case CRR:
-            engine = ext::shared_ptr<PricingEngine>(
+        break;
+      case CRR:
+        engine = ext::shared_ptr<PricingEngine>(
                 new BinomialVanillaEngine<ExtendedCoxRossRubinstein>(
                                                               stochProcess,
                                                               binomialSteps));
-            break;
-          case EQP:
-            engine = ext::shared_ptr<PricingEngine>(
+        break;
+      case EQP:
+        engine = ext::shared_ptr<PricingEngine>(
                 new BinomialVanillaEngine<ExtendedAdditiveEQPBinomialTree>(
                                                               stochProcess,
                                                               binomialSteps));
-            break;
-          case TGEO:
-            engine = ext::shared_ptr<PricingEngine>(
+        break;
+      case TGEO:
+        engine = ext::shared_ptr<PricingEngine>(
                 new BinomialVanillaEngine<ExtendedTrigeorgis>(stochProcess,
                                                               binomialSteps));
-            break;
-          case TIAN:
-            engine = ext::shared_ptr<PricingEngine>(
+        break;
+      case TIAN:
+        engine = ext::shared_ptr<PricingEngine>(
                 new BinomialVanillaEngine<ExtendedTian>(stochProcess,
                                                         binomialSteps));
-            break;
-          case LR:
-            engine = ext::shared_ptr<PricingEngine>(
+        break;
+      case LR:
+        engine = ext::shared_ptr<PricingEngine>(
                       new BinomialVanillaEngine<ExtendedLeisenReimer>(
                                                               stochProcess,
                                                               binomialSteps));
-            break;
-          case JOSHI:
-            engine = ext::shared_ptr<PricingEngine>(
+        break;
+      case JOSHI:
+        engine = ext::shared_ptr<PricingEngine>(
                 new BinomialVanillaEngine<ExtendedJoshi4>(stochProcess,
                                                           binomialSteps));
-            break;
-          default:
-            QL_FAIL("unknown engine type");
-        }
-
-        ext::shared_ptr<VanillaOption> option(
-                                        new EuropeanOption(payoff, exercise));
-        option->setPricingEngine(engine);
-        return option;
+        break;
+      default:
+        QL_FAIL("unknown engine type");
     }
 
+    ext::shared_ptr<VanillaOption> option(new EuropeanOption(payoff, exercise));
+    option->setPricingEngine(engine);
+    return option;
 }
 
-namespace {
+void testEngineConsistency(EngineType engine,
+                           Size binomialSteps,
+                           std::map<std::string,Real> tolerance) {
 
-    void testEngineConsistency(EngineType engine,
-                               Size binomialSteps,
-                               std::map<std::string,Real> tolerance) {
+    std::map<std::string,Real> calculated, expected;
 
-        QL_TEST_START_TIMING
+    // test options
+    Option::Type types[] = { Option::Call, Option::Put };
+    Real strikes[] = { 75.0, 100.0, 125.0 };
+    Integer lengths[] = { 1 };
 
-            std::map<std::string,Real> calculated, expected;
+    // test data
+    Real underlyings[] = { 100.0 };
+    Rate qRates[] = { 0.00, 0.05 };
+    Rate rRates[] = { 0.01, 0.05, 0.15 };
+    Volatility vols[] = { 0.11, 0.50, 1.20 };
 
-        // test options
-        Option::Type types[] = { Option::Call, Option::Put };
-        Real strikes[] = { 75.0, 100.0, 125.0 };
-        Integer lengths[] = { 1 };
+    DayCounter dc = Actual360();
+    Date today = Date::todaysDate();
 
-        // test data
-        Real underlyings[] = { 100.0 };
-        Rate qRates[] = { 0.00, 0.05 };
-        Rate rRates[] = { 0.01, 0.05, 0.15 };
-        Volatility vols[] = { 0.11, 0.50, 1.20 };
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today,vol,dc);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today,qRate,dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today,rRate,dc);
 
-        DayCounter dc = Actual360();
-        Date today = Date::todaysDate();
+    for (auto& type : types) {
+        for (Real strike : strikes) {
+            for (int length : lengths) {
+                Date exDate = today + length * 360;
+                ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
+                ext::shared_ptr<StrikedTypePayoff> payoff(new PlainVanillaPayoff(type, strike));
+                // reference option
+                ext::shared_ptr<VanillaOption> refOption =
+                    makeOption(payoff, exercise, spot, qTS, rTS, volTS, Analytic, Null<Size>());
+                // option to check
+                ext::shared_ptr<VanillaOption> option =
+                    makeOption(payoff, exercise, spot, qTS, rTS, volTS, engine, binomialSteps);
 
-        ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-        ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-        ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today,vol,dc);
-        ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-        ext::shared_ptr<YieldTermStructure> qTS = flatRate(today,qRate,dc);
-        ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-        ext::shared_ptr<YieldTermStructure> rTS = flatRate(today,rRate,dc);
+                for (Real u : underlyings) {
+                    for (Real m : qRates) {
+                        for (Real n : rRates) {
+                            for (Real v : vols) {
+                                Rate q = m, r = n;
+                                spot->setValue(u);
+                                qRate->setValue(q);
+                                rRate->setValue(r);
+                                vol->setValue(v);
 
-        for (Size i=0; i<LENGTH(types); i++) {
-          for (Size j=0; j<LENGTH(strikes); j++) {
-            for (Size k=0; k<LENGTH(lengths); k++) {
-              Date exDate = today + lengths[k]*360;
-              ext::shared_ptr<Exercise> exercise(
-                                                new EuropeanExercise(exDate));
-              ext::shared_ptr<StrikedTypePayoff> payoff(new
-                                    PlainVanillaPayoff(types[i], strikes[j]));
-              // reference option
-              ext::shared_ptr<VanillaOption> refOption =
-                  makeOption(payoff, exercise, spot, qTS, rTS, volTS,
-                             Analytic, Null<Size>());
-              // option to check
-              ext::shared_ptr<VanillaOption> option =
-                  makeOption(payoff, exercise, spot, qTS, rTS, volTS,
-                             engine, binomialSteps);
+                                expected.clear();
+                                calculated.clear();
 
-              for (Size l=0; l<LENGTH(underlyings); l++) {
-                for (Size m=0; m<LENGTH(qRates); m++) {
-                  for (Size n=0; n<LENGTH(rRates); n++) {
-                    for (Size p=0; p<LENGTH(vols); p++) {
-                      Real u = underlyings[l];
-                      Rate q = qRates[m],
-                           r = rRates[n];
-                      Volatility v = vols[p];
-                      spot->setValue(u);
-                      qRate->setValue(q);
-                      rRate->setValue(r);
-                      vol->setValue(v);
+                                expected["value"] = refOption->NPV();
+                                calculated["value"] = option->NPV();
 
-                      expected.clear();
-                      calculated.clear();
-
-                      // FLOATING_POINT_EXCEPTION
-                      expected["value"] = refOption->NPV();
-                      calculated["value"] = option->NPV();
-
-                      if (option->NPV() > spot->value()*1.0e-5) {
-                           expected["delta"] = refOption->delta();
-                           expected["gamma"] = refOption->gamma();
-                           expected["theta"] = refOption->theta();
-                           calculated["delta"] = option->delta();
-                           calculated["gamma"] = option->gamma();
-                           calculated["theta"] = option->theta();
-                      }
-                      std::map<std::string,Real>::iterator it;
-                      for (it = calculated.begin();
-                           it != calculated.end(); ++it) {
-                          std::string greek = it->first;
-                          Real expct = expected  [greek],
-                               calcl = calculated[greek],
-                               tol   = tolerance [greek];
-                          Real error = relativeError(expct,calcl,u);
-                          if (error > tol) {
-                              REPORT_FAILURE(greek, payoff, exercise,
-                                             u, q, r, today, v,
-                                             expct, calcl, error, tol);
-                          }
-                      }
+                                if (option->NPV() > spot->value() * 1.0e-5) {
+                                    expected["delta"] = refOption->delta();
+                                    expected["gamma"] = refOption->gamma();
+                                    expected["theta"] = refOption->theta();
+                                    calculated["delta"] = option->delta();
+                                    calculated["gamma"] = option->gamma();
+                                    calculated["theta"] = option->theta();
+                                }
+                                std::map<std::string, Real>::iterator it;
+                                for (it = calculated.begin(); it != calculated.end(); ++it) {
+                                    std::string greek = it->first;
+                                    Real expct = expected[greek], calcl = calculated[greek],
+                                        tol = tolerance[greek];
+                                    Real error = relativeError(expct, calcl, u);
+                                    if (error > tol) {
+                                        REPORT_FAILURE(greek, payoff, exercise, u, q, r, today,
+                                                       v, expct, calcl, error, tol);
+                                    }
+                                }
+                            }
+                        }
                     }
-                  }
                 }
-              }
             }
-          }
         }
     }
-
 }
 
 
-void ExtendedTreesTest::testJRBinomialEngines() {
+BOOST_AUTO_TEST_CASE(testJRBinomialEngines) {
 
     BOOST_TEST_MESSAGE("Testing time-dependent JR binomial European engines "
                        "against analytic results...");
-
-    SavedSettings backup;
 
     EngineType engine = JR;
     Size steps = 251;
@@ -259,12 +241,10 @@ void ExtendedTreesTest::testJRBinomialEngines() {
     testEngineConsistency(engine, steps, relativeTol);
 }
 
-void ExtendedTreesTest::testCRRBinomialEngines() {
+BOOST_AUTO_TEST_CASE(testCRRBinomialEngines) {
 
     BOOST_TEST_MESSAGE("Testing time-dependent CRR binomial European engines "
                        "against analytic results...");
-
-    SavedSettings backup;
 
     EngineType engine = CRR;
     Size steps = 501;
@@ -276,12 +256,10 @@ void ExtendedTreesTest::testCRRBinomialEngines() {
     testEngineConsistency(engine, steps, relativeTol);
 }
 
-void ExtendedTreesTest::testEQPBinomialEngines() {
+BOOST_AUTO_TEST_CASE(testEQPBinomialEngines) {
 
     BOOST_TEST_MESSAGE("Testing time-dependent EQP binomial European engines "
                        "against analytic results...");
-
-    SavedSettings backup;
 
     EngineType engine = EQP;
     Size steps = 501;
@@ -293,12 +271,10 @@ void ExtendedTreesTest::testEQPBinomialEngines() {
     testEngineConsistency(engine, steps, relativeTol);
 }
 
-void ExtendedTreesTest::testTGEOBinomialEngines() {
+BOOST_AUTO_TEST_CASE(testTGEOBinomialEngines) {
 
     BOOST_TEST_MESSAGE("Testing time-dependent TGEO binomial European engines "
                        "against analytic results...");
-
-    SavedSettings backup;
 
     EngineType engine = TGEO;
     Size steps = 251;
@@ -310,12 +286,10 @@ void ExtendedTreesTest::testTGEOBinomialEngines() {
     testEngineConsistency(engine, steps, relativeTol);
 }
 
-void ExtendedTreesTest::testTIANBinomialEngines() {
+BOOST_AUTO_TEST_CASE(testTIANBinomialEngines) {
 
     BOOST_TEST_MESSAGE("Testing time-dependent TIAN binomial European engines "
                        "against analytic results...");
-
-    SavedSettings backup;
 
     EngineType engine = TIAN;
     Size steps = 251;
@@ -327,12 +301,10 @@ void ExtendedTreesTest::testTIANBinomialEngines() {
     testEngineConsistency(engine, steps, relativeTol);
 }
 
-void ExtendedTreesTest::testLRBinomialEngines() {
+BOOST_AUTO_TEST_CASE(testLRBinomialEngines) {
 
     BOOST_TEST_MESSAGE("Testing time-dependent LR binomial European engines "
                        "against analytic results...");
-
-    SavedSettings backup;
 
     EngineType engine = LR;
     Size steps = 251;
@@ -344,12 +316,41 @@ void ExtendedTreesTest::testLRBinomialEngines() {
     testEngineConsistency(engine, steps, relativeTol);
 }
 
-void ExtendedTreesTest::testJOSHIBinomialEngines() {
+BOOST_AUTO_TEST_CASE(testLeisenReimerDeepInTheMoney) {
+
+    BOOST_TEST_MESSAGE("Testing the extended Leisen-Reimer tree on a deep "
+                       "in-the-money call...");
+
+    // Same cancellation as the equal-time tree: pu rounds to 1.
+    const Date today(15, January, 2025);
+    Settings::instance().evaluationDate() = today;
+    const DayCounter dc = Actual365Fixed();
+    const auto process = makeProcess(
+        ext::make_shared<SimpleQuote>(100.0),
+        flatRate(today, 0.0, dc),
+        flatRate(today, 0.0, dc),
+        flatVol(today, 0.01, dc));
+    const auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, 80.0);
+    const auto exercise = ext::make_shared<EuropeanExercise>(today + 1);
+
+    VanillaOption option(payoff, exercise);
+    option.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process));
+    const Real expected = option.NPV();
+    option.setPricingEngine(
+        ext::make_shared<BinomialVanillaEngine<ExtendedLeisenReimer> >(process, 1001));
+    const Real calculated = option.NPV();
+    const Real error = std::fabs(calculated - expected);
+    const Real tolerance = 1.0e-6;
+    if (error > tolerance) {
+        REPORT_FAILURE("value", payoff, exercise, 100.0, 0.0, 0.0, today, 0.01,
+                       expected, calculated, error, tolerance);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testJOSHIBinomialEngines) {
 
     BOOST_TEST_MESSAGE("Testing time-dependent Joshi binomial European engines "
                        "against analytic results...");
-
-    SavedSettings backup;
 
     EngineType engine = JOSHI;
     Size steps = 251;
@@ -361,17 +362,6 @@ void ExtendedTreesTest::testJOSHIBinomialEngines() {
     testEngineConsistency(engine, steps, relativeTol);
 }
 
-test_suite* ExtendedTreesTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("European option extended trees tests");
+BOOST_AUTO_TEST_SUITE_END()
 
-    suite->add(QUANTLIB_TEST_CASE(&ExtendedTreesTest::testJRBinomialEngines));
-    suite->add(QUANTLIB_TEST_CASE(&ExtendedTreesTest::testCRRBinomialEngines));
-    suite->add(QUANTLIB_TEST_CASE(&ExtendedTreesTest::testEQPBinomialEngines));
-    suite->add(QUANTLIB_TEST_CASE(&ExtendedTreesTest::testTGEOBinomialEngines));
-    suite->add(QUANTLIB_TEST_CASE(&ExtendedTreesTest::testTIANBinomialEngines));
-    suite->add(QUANTLIB_TEST_CASE(&ExtendedTreesTest::testLRBinomialEngines));
-    suite->add(QUANTLIB_TEST_CASE(
-                               &ExtendedTreesTest::testJOSHIBinomialEngines));
-
-    return suite;
-}
+BOOST_AUTO_TEST_SUITE_END()

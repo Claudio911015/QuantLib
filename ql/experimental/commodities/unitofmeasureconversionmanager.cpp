@@ -3,6 +3,7 @@
 /*
  Copyright (C) 2008 J. Erik Radmall
  Copyright (C) 2009 StatPro Italia srl
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -11,7 +12,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -54,15 +55,13 @@ namespace QuantLib {
 
     }
 
-    UnitOfMeasureConversionManager::UnitOfMeasureConversionManager()
-    : Singleton<UnitOfMeasureConversionManager>() {
+    UnitOfMeasureConversionManager::UnitOfMeasureConversionManager() {
         addKnownConversionFactors();
     }
 
     void UnitOfMeasureConversionManager::add(const UnitOfMeasureConversion& c) {
         // not fast, but hopefully we won't have a lot of entries.
-        for (list<UnitOfMeasureConversion>::iterator i = data_.begin();
-             i != data_.end(); ++i) {
+        for (auto i = data_.begin(); i != data_.end(); ++i) {
             if (matches(*i, c)) {
                 data_.erase(i);
                 break;
@@ -106,6 +105,9 @@ namespace QuantLib {
     }
 
     void UnitOfMeasureConversionManager::addKnownConversionFactors() {
+        constexpr double litresPerGallon = 3.785411784;
+        constexpr double litresPerBarrel = 42.0 * litresPerGallon;
+        constexpr double joulesPerMWh = 3.6e9;
         add(UnitOfMeasureConversion(NullCommodityType(),
                                     MBUnitOfMeasure(),
                                     BarrelUnitOfMeasure(),
@@ -115,25 +117,49 @@ namespace QuantLib {
                                     GallonUnitOfMeasure(),
                                     42));
         add(UnitOfMeasureConversion(NullCommodityType(),
-                                    GallonUnitOfMeasure(),
                                     MBUnitOfMeasure(),
+                                    GallonUnitOfMeasure(),
                                     1000 * 42));
         add(UnitOfMeasureConversion(NullCommodityType(),
-                                    LitreUnitOfMeasure(),
                                     GallonUnitOfMeasure(),
-                                    3.78541));
+                                    LitreUnitOfMeasure(),
+                                    litresPerGallon));
         add(UnitOfMeasureConversion(NullCommodityType(),
                                     BarrelUnitOfMeasure(),
                                     LitreUnitOfMeasure(),
-                                    158.987));
+                                    litresPerBarrel));
         add(UnitOfMeasureConversion(NullCommodityType(),
                                     KilolitreUnitOfMeasure(),
                                     BarrelUnitOfMeasure(),
-                                    6.28981));
+                                    1000.0 / litresPerBarrel));
         add(UnitOfMeasureConversion(NullCommodityType(),
                                     TokyoKilolitreUnitOfMeasure(),
                                     BarrelUnitOfMeasure(),
-                                    6.28981));
+                                    1000.0 / litresPerBarrel));
+
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    MTUnitOfMeasure(), KilogramUnitOfMeasure(), 1000.0));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    GramUnitOfMeasure(), KilogramUnitOfMeasure(), 0.001));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    PoundUnitOfMeasure(), KilogramUnitOfMeasure(), 0.45359237));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    ShortTonUnitOfMeasure(), KilogramUnitOfMeasure(), 907.18474));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    LongTonUnitOfMeasure(), KilogramUnitOfMeasure(), 1016.0469088));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    TroyOunceUnitOfMeasure(), KilogramUnitOfMeasure(),
+                                    0.0311034768));
+
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    KilowattHourUnitOfMeasure(), MegawattHourUnitOfMeasure(),
+                                    0.001));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    MMBtuITUnitOfMeasure(), MegawattHourUnitOfMeasure(),
+                                    1055.05585262e6 / joulesPerMWh));
+        add(UnitOfMeasureConversion(NullCommodityType(),
+                                    USThermUnitOfMeasure(), MegawattHourUnitOfMeasure(),
+                                    105480400.0 / joulesPerMWh));
     }
 
     UnitOfMeasureConversion UnitOfMeasureConversionManager::directLookup(
@@ -141,10 +167,9 @@ namespace QuantLib {
                                            const UnitOfMeasure& source,
                                            const UnitOfMeasure& target) const {
 
-        for (list<UnitOfMeasureConversion>::const_iterator i = data_.begin();
-             i != data_.end(); ++i) {
-            if (matches(*i, commodityType, source, target)) {
-                return *i;
+        for (const auto& i : data_) {
+            if (matches(i, commodityType, source, target)) {
+                return i;
             }
         }
 
@@ -181,20 +206,18 @@ namespace QuantLib {
         // to avoid cycles.
         forbidden.push_back(source.code());
 
-        for (list<UnitOfMeasureConversion>::const_iterator i = data_.begin();
-             i != data_.end(); ++i) {
+        for (const auto& i : data_) {
             // we look for conversion data which involve our source unit...
-            if (matches(*i, commodityType, source)) {
-                const UnitOfMeasure& other =
-                    source == i->source() ? i->target() : i->source();
+            if (matches(i, commodityType, source)) {
+                const UnitOfMeasure& other = source == i.source() ? i.target() : i.source();
                 if (find(forbidden.begin(),forbidden.end(),
                          other.code()) == forbidden.end()) {
                     // if we can get to the target from here...
                     try {
                         UnitOfMeasureConversion tail =
-                            smartLookup(commodityType,other,target);
+                            smartLookup(commodityType,other,target,forbidden);
                         // ..we're done.
-                        return UnitOfMeasureConversion::chain(*i,tail);
+                        return UnitOfMeasureConversion::chain(i, tail);
                     } catch (Error&) {
                         // otherwise, we just discard this conversion.
                         ;

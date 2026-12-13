@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -64,14 +64,14 @@ namespace QuantLib {
                          underlying->fixingDays(),
                          underlying->yoyIndex(),
                          underlying->observationLag(),
+                         underlying->interpolation(),
                          underlying->dayCounter(),
                          underlying->gearing(),
                          underlying->spread(),
                          underlying->referencePeriodStart(),
                          underlying->referencePeriodEnd()),
       underlying_(underlying), isFloored_(false), isCapped_(false) {
-
-        setCommon(cap, floor);
+        CappedFlooredYoYInflationCoupon::setCommon(cap, floor);
         registerWith(underlying);
     }
 
@@ -80,37 +80,32 @@ namespace QuantLib {
             const ext::shared_ptr<YoYInflationCouponPricer>& pricer) {
 
         YoYInflationCoupon::setPricer(pricer);
-        if (underlying_) underlying_->setPricer(pricer);
+        if (underlying_ != nullptr)
+            underlying_->setPricer(pricer);
     }
 
 
+    Rate CappedFlooredYoYInflationCoupon::underlyingRate() const {
+        return underlying_ != nullptr ? underlying_->rate() : YoYInflationCoupon::rate();
+    }
+
     Rate CappedFlooredYoYInflationCoupon::rate() const {
-        Rate swapletRate = underlying_ ? underlying_->rate() : YoYInflationCoupon::rate();
+        Rate swapletRate = underlyingRate();
 
-        if(isFloored_ || isCapped_) {
-            if (underlying_) {
-                QL_REQUIRE(underlying_->pricer(), "pricer not set");
-            } else {
-                QL_REQUIRE(pricer_, "pricer not set");
-            }
+        auto couponPricer = underlying_ != nullptr ? underlying_->pricer() : pricer();
+
+        if (isFloored_ || isCapped_) {
+            QL_REQUIRE(couponPricer, "pricer not set");
+            // The underlying rate might be cached while a shared pricer has
+            // since been initialized for a different coupon.
+            if (underlying_ != nullptr)
+                couponPricer->initialize(*underlying_);
+            else
+                couponPricer->initialize(*this);
         }
 
-        Rate floorletRate = 0.;
-        if(isFloored_) {
-            floorletRate =
-            underlying_ ?
-            underlying_->pricer()->floorletRate(effectiveFloor()) :
-            pricer()->floorletRate(effectiveFloor())
-            ;
-        }
-        Rate capletRate = 0.;
-        if(isCapped_) {
-            capletRate =
-            underlying_ ?
-            underlying_->pricer()->capletRate(effectiveCap()) :
-            pricer()->capletRate(effectiveCap())
-            ;
-        }
+        Rate floorletRate = isFloored_ ? couponPricer->floorletRate(effectiveFloor()) : 0.0;
+        Rate capletRate = isCapped_? couponPricer->capletRate(effectiveCap()) : 0.0;
 
         return swapletRate + floorletRate - capletRate;
     }
@@ -151,10 +146,9 @@ namespace QuantLib {
 
     void CappedFlooredYoYInflationCoupon::accept(AcyclicVisitor& v) {
         typedef YoYInflationCoupon super;
-        Visitor<CappedFlooredYoYInflationCoupon>* v1 =
-            dynamic_cast<Visitor<CappedFlooredYoYInflationCoupon>*>(&v);
+        auto* v1 = dynamic_cast<Visitor<CappedFlooredYoYInflationCoupon>*>(&v);
 
-        if (v1 != 0)
+        if (v1 != nullptr)
             v1->visit(*this);
         else
             super::accept(v);

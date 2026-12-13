@@ -10,15 +10,16 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/experimental/coupons/strippedcapflooredcoupon.hpp>
 #include <ql/cashflows/couponpricer.hpp>
+#include <ql/experimental/coupons/strippedcapflooredcoupon.hpp>
+#include <utility>
 
 namespace QuantLib {
 
@@ -33,12 +34,16 @@ namespace QuantLib {
               underlying->referencePeriodEnd(), underlying->dayCounter(),
               underlying->isInArrears()),
           underlying_(underlying) {
-        registerWith(underlying);
+        registerWith(underlying_);
     }
 
-    Rate StrippedCappedFlooredCoupon::rate() const {
+    void StrippedCappedFlooredCoupon::deepUpdate() {
+        update();
+        underlying_->deepUpdate();
+    }
 
-        QL_REQUIRE(underlying_->underlying()->pricer() != NULL, "pricer not set");
+    void StrippedCappedFlooredCoupon::performCalculations() const {
+        QL_REQUIRE(underlying_->underlying()->pricer() != nullptr, "pricer not set");
         underlying_->underlying()->pricer()->initialize(*underlying_->underlying());
         Rate floorletRate = 0.0;
         if (underlying_->isFloored())
@@ -52,9 +57,14 @@ namespace QuantLib {
         // if the underlying is collared we return the value of the embedded
         // collar, otherwise the value of a long floor or a long cap respectively
 
-        return (underlying_->isFloored() && underlying_->isCapped())
-                   ? floorletRate - capletRate
-                   : floorletRate + capletRate;
+        rate_ = (underlying_->isFloored() && underlying_->isCapped()) ?
+                    Real(floorletRate - capletRate) :
+                    Real(floorletRate + capletRate);
+    }
+
+    Rate StrippedCappedFlooredCoupon::rate() const {
+        calculate();
+        return rate_;
     }
 
     Rate StrippedCappedFlooredCoupon::convexityAdjustment() const {
@@ -75,13 +85,10 @@ namespace QuantLib {
         return underlying_->effectiveFloor();
     }
 
-    void StrippedCappedFlooredCoupon::update() { notifyObservers(); }
-
     void StrippedCappedFlooredCoupon::accept(AcyclicVisitor &v) {
         underlying_->accept(v);
-        Visitor<StrippedCappedFlooredCoupon> *v1 =
-            dynamic_cast<Visitor<StrippedCappedFlooredCoupon> *>(&v);
-        if (v1 != NULL)
+        auto* v1 = dynamic_cast<Visitor<StrippedCappedFlooredCoupon>*>(&v);
+        if (v1 != nullptr)
             v1->visit(*this);
         else
             FloatingRateCoupon::accept(v);
@@ -105,22 +112,19 @@ namespace QuantLib {
         underlying_->setPricer(pricer);
     }
 
-    StrippedCappedFlooredCouponLeg::StrippedCappedFlooredCouponLeg(
-        const Leg &underlyingLeg)
-        : underlyingLeg_(underlyingLeg) {}
+    StrippedCappedFlooredCouponLeg::StrippedCappedFlooredCouponLeg(Leg underlyingLeg)
+    : underlyingLeg_(std::move(underlyingLeg)) {}
 
     StrippedCappedFlooredCouponLeg::operator Leg() const {
         Leg resultLeg;
         resultLeg.reserve(underlyingLeg_.size());
         ext::shared_ptr<CappedFlooredCoupon> c;
-        for (Leg::const_iterator i = underlyingLeg_.begin();
-             i != underlyingLeg_.end(); ++i) {
-            if ((c = ext::dynamic_pointer_cast<CappedFlooredCoupon>(*i)) !=
-                NULL) {
+        for (const auto& i : underlyingLeg_) {
+            if ((c = ext::dynamic_pointer_cast<CappedFlooredCoupon>(i)) != nullptr) {
                 resultLeg.push_back(
                     ext::make_shared<StrippedCappedFlooredCoupon>(c));
             } else {
-                resultLeg.push_back(*i);
+                resultLeg.push_back(i);
             }
         }
         return resultLeg;

@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -32,10 +32,12 @@
 
 namespace QuantLib {
 
-    //! Abstract base class for path-dependent option payoffs
-    class PathPayoff {
+    /*! \deprecated Obsolete. Don't use.
+                    Deprecated in version 1.45.
+    */
+    class [[deprecated("Obsolete. Don't use")]] PathPayoff {
       public:
-        virtual ~PathPayoff() {}
+        virtual ~PathPayoff() = default;
         //! \name Payoff interface
         //@{
         /*! \warning This method is used for output and comparison between
@@ -78,16 +80,20 @@ namespace QuantLib {
         //@}
     };
 
+    QL_DEPRECATED_DISABLE_WARNING
 
     // inline definitions
 
     inline void PathPayoff::accept(AcyclicVisitor& v) {
-        Visitor<PathPayoff>* v1 = dynamic_cast<Visitor<PathPayoff>*>(&v);
-        if (v1 != 0)
+        auto* v1 = dynamic_cast<Visitor<PathPayoff>*>(&v);
+        if (v1 != nullptr)
             v1->visit(*this);
         else
             QL_FAIL("not a path-payoff visitor");
     }
+
+    QL_DEPRECATED_ENABLE_WARNING
+
 }
 
 

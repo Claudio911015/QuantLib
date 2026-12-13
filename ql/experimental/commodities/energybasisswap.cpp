@@ -2,6 +2,7 @@
 
 /*
  Copyright (C) 2008 J. Erik Radmall
+ Copyright (C) 2026 losterbr
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,52 +11,75 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/experimental/commodities/energybasisswap.hpp>
 #include <ql/experimental/commodities/commoditysettings.hpp>
+#include <ql/experimental/commodities/energybasisswap.hpp>
+#include <set>
+#include <utility>
 
 namespace QuantLib {
 
-    EnergyBasisSwap::EnergyBasisSwap(
-                    const Calendar& calendar,
-                    const ext::shared_ptr<CommodityIndex>& spreadIndex,
-                    const ext::shared_ptr<CommodityIndex>& payIndex,
-                    const ext::shared_ptr<CommodityIndex>& receiveIndex,
-                    bool spreadToPayLeg,
-                    const Currency& payCurrency,
-                    const Currency& receiveCurrency,
-                    const PricingPeriods& pricingPeriods,
-                    const CommodityUnitCost& basis,
-                    const CommodityType& commodityType,
-                    const ext::shared_ptr<SecondaryCosts>& secondaryCosts,
-                    const Handle<YieldTermStructure>& payLegTermStructure,
-                    const Handle<YieldTermStructure>& receiveLegTermStructure,
-                    const Handle<YieldTermStructure>& discountTermStructure)
-    : EnergySwap(calendar, payCurrency, receiveCurrency,
-                 pricingPeriods, commodityType, secondaryCosts),
-      spreadIndex_(spreadIndex), payIndex_(payIndex),
-      receiveIndex_(receiveIndex), spreadToPayLeg_(spreadToPayLeg),
-      basis_(basis), payLegTermStructure_(payLegTermStructure),
-      receiveLegTermStructure_(receiveLegTermStructure),
-      discountTermStructure_(discountTermStructure) {
-        QL_REQUIRE(pricingPeriods_.size() > 0, "no payment dates");
+    namespace {
+
+        bool hasUsableForwardCurve(const ext::shared_ptr<CommodityIndex>& index) {
+            return index->forwardCurve() && !index->forwardCurve()->empty();
+        }
+
+    }
+
+    EnergyBasisSwap::EnergyBasisSwap(const Calendar& calendar,
+                                     ext::shared_ptr<CommodityIndex> spreadIndex,
+                                     ext::shared_ptr<CommodityIndex> payIndex,
+                                     ext::shared_ptr<CommodityIndex> receiveIndex,
+                                     bool spreadToPayLeg,
+                                     const Currency& payCurrency,
+                                     const Currency& receiveCurrency,
+                                     const PricingPeriods& pricingPeriods,
+                                     CommodityUnitCost basis,
+                                     const CommodityType& commodityType,
+                                     const ext::shared_ptr<SecondaryCosts>& secondaryCosts,
+                                     Handle<YieldTermStructure> payLegTermStructure,
+                                     Handle<YieldTermStructure> receiveLegTermStructure,
+                                     Handle<YieldTermStructure> discountTermStructure)
+    : EnergySwap(
+          calendar, payCurrency, receiveCurrency, pricingPeriods, commodityType, secondaryCosts),
+      spreadIndex_(std::move(spreadIndex)), payIndex_(std::move(payIndex)),
+      receiveIndex_(std::move(receiveIndex)), spreadToPayLeg_(spreadToPayLeg),
+      basis_(std::move(basis)), payLegTermStructure_(std::move(payLegTermStructure)),
+      receiveLegTermStructure_(std::move(receiveLegTermStructure)),
+      discountTermStructure_(std::move(discountTermStructure)) {
+        QL_REQUIRE(!pricingPeriods_.empty(), "no payment dates");
+        // The exposed cash-flow map holds one flow per payment date (limitation in paymentCashFlow)
+        std::set<Date> paymentDates;
+        for (const auto& pricingPeriod : pricingPeriods_) {
+            QL_REQUIRE(paymentDates.insert(pricingPeriod->paymentDate()).second,
+                       "duplicate payment date " << pricingPeriod->paymentDate());
+        }
         registerWith(spreadIndex_);
         registerWith(payIndex_);
         registerWith(receiveIndex_);
+        registerWith(payLegTermStructure_);
+        registerWith(receiveLegTermStructure_);
+        registerWith(discountTermStructure_);
     }
 
     void EnergyBasisSwap::performCalculations() const {
 
         try {
 
-            if (payIndex_->empty()) {
-                if (payIndex_->forwardCurveEmpty()) {
+            const bool payIndexHasQuotes = !payIndex_->empty();
+            const bool receiveIndexHasQuotes = !receiveIndex_->empty();
+            const bool payIndexHasForwardCurve = hasUsableForwardCurve(payIndex_);
+            const bool receiveIndexHasForwardCurve = hasUsableForwardCurve(receiveIndex_);
+
+            if (!payIndexHasQuotes) {
+                if (!payIndexHasForwardCurve) {
                     QL_FAIL("index [" + payIndex_->name() +
                             "] does not have any quotes or forward prices");
                 } else {
@@ -66,8 +90,8 @@ namespace QuantLib {
                                     payIndex_->forwardCurve()->name() + "]");
                 }
             }
-            if (receiveIndex_->empty()) {
-                if (receiveIndex_->forwardCurveEmpty()) {
+            if (!receiveIndexHasQuotes) {
+                if (!receiveIndexHasForwardCurve) {
                     QL_FAIL("index [" + receiveIndex_->name() +
                             "] does not have any quotes or forward prices");
                 } else {
@@ -92,19 +116,19 @@ namespace QuantLib {
             const UnitOfMeasure baseUnitOfMeasure =
                 CommoditySettings::instance().unitOfMeasure();
 
-            Real quantityUomConversionFactor =
-                calculateUomConversionFactor(
-                               pricingPeriods_[0]->quantity().commodityType(),
-                               baseUnitOfMeasure,
-                               pricingPeriods_[0]->quantity().unitOfMeasure());
+            const Quantity& periodQuantity = pricingPeriods_[0]->quantity();
+            // Convert the period quantity to the base unit.
+            Real quantityUomConversionFactor = calculateUomConversionFactor(
+                periodQuantity.commodityType(), periodQuantity.unitOfMeasure(),
+                baseUnitOfMeasure);
             Real payIndexUomConversionFactor =
-                calculateUomConversionFactor(payIndex_->commodityType(),
-                                             payIndex_->unitOfMeasure(),
-                                             baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(payIndex_->commodityType(),
+                                                  payIndex_->unitOfMeasure(),
+                                                  baseUnitOfMeasure);
             Real receiveIndexUomConversionFactor =
-                calculateUomConversionFactor(receiveIndex_->commodityType(),
-                                             receiveIndex_->unitOfMeasure(),
-                                             baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(receiveIndex_->commodityType(),
+                                                  receiveIndex_->unitOfMeasure(),
+                                                  baseUnitOfMeasure);
 
             Real payIndexFxConversionFactor =
                 calculateFxConversionFactor(payIndex_->currency(),
@@ -120,28 +144,30 @@ namespace QuantLib {
                                             evaluationDate);
 
             Real basisUomConversionFactor =
-                calculateUomConversionFactor(
-                               pricingPeriods_[0]->quantity().commodityType(),
-                               basis_.unitOfMeasure(), baseUnitOfMeasure);
+                calculateUomPriceConversionFactor(
+                    pricingPeriods_[0]->quantity().commodityType(),
+                    basis_.unitOfMeasure(), baseUnitOfMeasure);
             Real basisFxConversionFactor =
-                calculateFxConversionFactor(baseCurrency,
-                                            basis_.amount().currency(),
+                calculateFxConversionFactor(basis_.amount().currency(),
+                                            baseCurrency,
                                             evaluationDate);
 
-            Real basisValue = basis_.amount().value() *
+            Real basisValueInBaseCurrency = basis_.amount().value() *
                 basisUomConversionFactor * basisFxConversionFactor;
 
-            Date lastPayIndexQuoteDate = payIndex_->lastQuoteDate();
-            Date lastReceiveIndexQuoteDate = receiveIndex_->lastQuoteDate();
+            Date lastPayIndexQuoteDate =
+                payIndexHasQuotes ? payIndex_->lastQuoteDate() : Date();
+            Date lastReceiveIndexQuoteDate =
+                receiveIndexHasQuotes ? receiveIndex_->lastQuoteDate() : Date();
 
-            if (lastPayIndexQuoteDate < evaluationDate - 1) {
+            if (payIndexHasQuotes && lastPayIndexQuoteDate < evaluationDate - 1) {
                 std::ostringstream message;
                 message << "index [" << payIndex_->name()
                         << "] has last quote date of "
                         << io::iso_date(lastPayIndexQuoteDate);
                 addPricingError(PricingError::Warning, message.str());
             }
-            if (lastReceiveIndexQuoteDate < evaluationDate - 1) {
+            if (receiveIndexHasQuotes && lastReceiveIndexQuoteDate < evaluationDate - 1) {
                 std::ostringstream message;
                 message << "index [" << receiveIndex_->name()
                         << "] has last quote date of "
@@ -149,16 +175,10 @@ namespace QuantLib {
                 addPricingError(PricingError::Warning, message.str());
             }
 
-            Date lastQuoteDate = std::min(lastPayIndexQuoteDate,
-                                          lastReceiveIndexQuoteDate);
-
             Real totalQuantityAmount = 0;
 
             // price each period
-            for (PricingPeriods::const_iterator pi = pricingPeriods_.begin();
-                 pi != pricingPeriods_.end(); ++pi) {
-                const ext::shared_ptr<PricingPeriod>& pricingPeriod = *pi;
-
+            for (const auto& pricingPeriod : pricingPeriods_) {
                 Integer periodDayCount = 0;
 
                 // get the index quotes
@@ -172,13 +192,21 @@ namespace QuantLib {
                     Real payQuoteValue = 0;
                     Real receiveQuoteValue = 0;
 
-                    if (stepDate <= lastQuoteDate) {
-                        payQuoteValue = payIndex_->price(stepDate);
-                        receiveQuoteValue = receiveIndex_->price(stepDate);
+                    if (payIndexHasQuotes && stepDate <= lastPayIndexQuoteDate) {
+                        payQuoteValue = payIndex_->fixing(stepDate);
                     } else {
+                        QL_REQUIRE(payIndexHasForwardCurve,
+                                   "index [" << payIndex_->name()
+                                             << "] has no forward price for date " << stepDate);
                         payQuoteValue = payIndex_->forwardPrice(stepDate);
-                        receiveQuoteValue =
-                            receiveIndex_->forwardPrice(stepDate);
+                    }
+                    if (receiveIndexHasQuotes && stepDate <= lastReceiveIndexQuoteDate) {
+                        receiveQuoteValue = receiveIndex_->fixing(stepDate);
+                    } else {
+                        QL_REQUIRE(receiveIndexHasForwardCurve,
+                                   "index [" << receiveIndex_->name()
+                                             << "] has no forward price for date " << stepDate);
+                        receiveQuoteValue = receiveIndex_->forwardPrice(stepDate);
                     }
 
                     if (payQuoteValue == 0) {
@@ -213,9 +241,9 @@ namespace QuantLib {
                         receiveIndexFxConversionFactor;
 
                     if (spreadToPayLeg_)
-                        payLegPriceValue += basisValue;
+                        payLegPriceValue += basisValueInBaseCurrency;
                     else
-                        receiveLegPriceValue += basisValue;
+                        receiveLegPriceValue += basisValueInBaseCurrency;
 
                     dailyPositions_[stepDate] =
                         EnergyDailyPosition(stepDate, payLegPriceValue,
@@ -229,15 +257,14 @@ namespace QuantLib {
                 totalQuantityAmount += periodQuantityAmount;
 
                 Real avgDailyQuantityAmount =
-                    periodDayCount == 0 ? 0 :
+                    periodDayCount == 0 ? Real(0) :
                                           periodQuantityAmount / periodDayCount;
 
                 Real payLegValue = 0;
                 Real receiveLegValue = 0;
-                for (std::map<Date, EnergyDailyPosition>::iterator dpi =
-                         dailyPositions_.find(periodStartDate);
-                     dpi != dailyPositions_.end() &&
-                         dpi->first <= pricingPeriod->endDate(); ++dpi) {
+                for (auto dpi = dailyPositions_.find(periodStartDate);
+                     dpi != dailyPositions_.end() && dpi->first <= pricingPeriod->endDate();
+                     ++dpi) {
                     EnergyDailyPosition& dailyPosition = dpi->second;
                     dailyPosition.quantityAmount = avgDailyQuantityAmount;
                     dailyPosition.riskDelta =
@@ -292,12 +319,10 @@ namespace QuantLib {
                 NPV_ += dDelta;
             }
 
-            QL_REQUIRE(paymentCashFlows_.size() > 0, "no cashflows");
+            QL_REQUIRE(!paymentCashFlows_.empty(), "no cashflows");
 
-            for (SecondaryCostAmounts::const_iterator i =
-                     secondaryCostAmounts_.begin();
-                 i != secondaryCostAmounts_.end(); ++i) {
-                Real amount = i->second.value();
+            for (auto & secondaryCostAmount : secondaryCostAmounts_) {
+                Real amount = secondaryCostAmount.second.value();
                 NPV_ -= amount;
             }
 

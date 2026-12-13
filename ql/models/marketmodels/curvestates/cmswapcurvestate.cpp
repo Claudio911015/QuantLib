@@ -2,7 +2,7 @@
 
 /*
 Copyright (C) 2006, 2007 Ferdinando Ametrano
-Copyright (C) 2007 François du Vignaud
+Copyright (C) 2007 FranÃ§ois du Vignaud
 Copyright (C) 2006, 2007 Mark Joshi
 
 This file is part of QuantLib, a free-software/open-source library
@@ -12,7 +12,7 @@ QuantLib is free software: you can redistribute it and/or modify it
 under the terms of the QuantLib license.  You should have received a
 copy of the license along with this program; if not, please email
 <quantlib-dev@lists.sf.net>. The license is also available online at
-<http://quantlib.org/license.shtml>.
+<https://www.quantlib.org/license.shtml>.
 
 This program is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -20,7 +20,6 @@ FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
 #include <ql/models/marketmodels/curvestates/cmswapcurvestate.hpp>
-#include <ql/auto_ptr.hpp>    
 
 namespace QuantLib {
 
@@ -127,9 +126,9 @@ namespace QuantLib {
         QL_REQUIRE(numeraire>=first_ && numeraire<=numberOfRates_,
                    "invalid numeraire");
         QL_REQUIRE(i>=first_ && i<=numberOfRates_, "invalid index");
-        if (spanningForwards==spanningFwds_)
+        if (spanningForwards==spanningFwds_) {
             return cmSwapAnnuities_[i]/discRatios_[numeraire];
-        else {
+        } else {
             constantMaturityFromDiscountRatios(spanningForwards, first_,
                                                discRatios_, rateTaus_,
                                                irrCMSwapRates_,
@@ -142,9 +141,9 @@ namespace QuantLib {
                                       Size spanningForwards) const {
         QL_REQUIRE(first_<numberOfRates_, "curve state not initialized yet");
         QL_REQUIRE(i>=first_ && i<=numberOfRates_, "invalid index");
-        if (spanningForwards==spanningFwds_)
+        if (spanningForwards==spanningFwds_) {
             return cmSwapRates_[i];
-        else {
+        } else {
             constantMaturityFromDiscountRatios(spanningForwards, first_,
                                                discRatios_, rateTaus_,
                                                irrCMSwapRates_,
@@ -169,9 +168,9 @@ namespace QuantLib {
 
     const std::vector<Rate>& CMSwapCurveState::cmSwapRates(Size spanningForwards) const {
         QL_REQUIRE(first_<numberOfRates_, "curve state not initialized yet");
-        if (spanningForwards==spanningFwds_)
+        if (spanningForwards==spanningFwds_) {
             return cmSwapRates_;
-        else {
+        } else {
             constantMaturityFromDiscountRatios(spanningForwards, first_,
                                                discRatios_, rateTaus_,
                                                irrCMSwapRates_, irrCMSwapAnnuities_);
@@ -179,8 +178,8 @@ namespace QuantLib {
         }
     }
 
-    QL_UNIQUE_OR_AUTO_PTR<CurveState> CMSwapCurveState::clone() const {
-        return QL_UNIQUE_OR_AUTO_PTR<CurveState>(new CMSwapCurveState(*this));
+    std::unique_ptr<CurveState> CMSwapCurveState::clone() const {
+        return std::make_unique<CMSwapCurveState>(*this);
     }
 
 }

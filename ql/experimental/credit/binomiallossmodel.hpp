@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -20,14 +20,14 @@
 #ifndef quantlib_binomial_loss_model_hpp
 #define quantlib_binomial_loss_model_hpp
 
-#include <ql/handle.hpp>
 #include <ql/experimental/credit/basket.hpp>
-#include <ql/experimental/credit/defaultlossmodel.hpp>
 #include <ql/experimental/credit/constantlosslatentmodel.hpp>
+#include <ql/experimental/credit/defaultlossmodel.hpp>
+#include <ql/handle.hpp>
 #include <ql/math/functional.hpp>
-#include <ql/functional.hpp>
 #include <algorithm>
 #include <numeric>
+#include <utility>
 
 namespace QuantLib {
 
@@ -62,25 +62,23 @@ namespace QuantLib {
     class BinomialLossModel : public DefaultLossModel {
     public:
         typedef typename LLM::copulaType copulaType;
-        explicit BinomialLossModel(
-            const ext::shared_ptr<LLM>& copula)
-        : copula_(copula) { }
-    private:
-        void resetModel() {
-            /* say there are defaults and these havent settled... and this is 
+        explicit BinomialLossModel(ext::shared_ptr<LLM> copula) : copula_(std::move(copula)) {}
+
+      private:
+        void resetModel() override {
+            /* say there are defaults and these havent settled... and this is
             the engine to compute them.... is this the wrong place?:*/
             attachAmount_ = basket_->remainingAttachmentAmount();
             detachAmount_ = basket_->remainingDetachmentAmount();
 
-            copula_->resetBasket(basket_.currentLink());// forces interface
-        }
+            copula_->resetBasket(basket_.currentLink()); // forces interface
+      }
+
     protected:
         /*! Returns the probability of the default loss values given by the 
             method lossPoints.
         */
-        Disposable<std::vector<Real> > 
-            expectedDistribution(const Date& date) const {
-            using namespace ext::placeholders;
+        std::vector<Real> expectedDistribution(const Date& date) const {
             // precal date conditional magnitudes:
             std::vector<Real> notionals = basket_->remainingNotionals(date);
             std::vector<Probability> invProbs = 
@@ -89,29 +87,20 @@ namespace QuantLib {
                 invProbs[iName] = 
                     copula_->inverseCumulativeY(invProbs[iName], iName);
 
-            return copula_->integratedExpectedValue(
-                ext::function<Disposable<std::vector<Real> > (
-                  const std::vector<Real>& v1)>(
-                    ext::bind(
-                        &BinomialLossModel<LLM>::lossProbability,
-                        this,
-                        ext::cref(date), //d,
-                        ext::cref(notionals),
-                        ext::cref(invProbs),
-                        _1)
-                    )
-                );
+            return copula_->integratedExpectedValueV(
+                [&](const std::vector<Real>& v1) {
+                    return lossProbability(date, notionals, invProbs, v1);
+                });
         }
         //! attainable loss points this model provides
-        Disposable<std::vector<Real> > lossPoints(const Date&) const;
+        std::vector<Real> lossPoints(const Date&) const;
         //! Returns the cumulative full loss distribution
-        Disposable<std::map<Real, Probability> > 
-            lossDistribution(const Date& d) const;
+        std::map<Real, Probability> lossDistribution(const Date& d) const override;
         //! Loss level for this percentile
-        Real percentile(const Date& d, Real percentile) const;
-        Real expectedShortfall(const Date&d, Real percentile) const;
-        Real expectedTrancheLoss(const Date& d) const;
-    protected:
+        Real percentile(const Date& d, Real percentile) const override;
+        Real expectedShortfall(const Date& d, Real percentile) const override;
+        Real expectedTrancheLoss(const Date& d) const override;
+
         // Model internal workings ----------------
         //! Average loss per credit.
         Real averageLoss(const Date&, const std::vector<Real>& reminingNots, 
@@ -121,29 +110,27 @@ namespace QuantLib {
             const std::vector<Probability>& uncondDefProbs, 
             const std::vector<Real>&) const;
         // expected as in time-value, not average, see literature
-        Disposable<std::vector<Real> >
-            expConditionalLgd(const Date& d,
-                               const std::vector<Real>& mktFactors) const
+        std::vector<Real> expConditionalLgd(const Date& d,
+                                            const std::vector<Real>& mktFactors) const
         {
             std::vector<Real> condLgds;
             const std::vector<Size>& evalDateLives = basket_->liveList();
-            for(Size i=0; i<evalDateLives.size(); i++) 
-                condLgds.push_back(1.-copula_->conditionalRecovery(d, 
-                    evalDateLives[i], mktFactors));
+            condLgds.reserve(evalDateLives.size());
+            for (unsigned long evalDateLive : evalDateLives)
+                condLgds.push_back(1. - copula_->conditionalRecovery(d, evalDateLive, mktFactors));
             return condLgds;
         }
 
         //! Loss probability density conditional on the market factor value.
         // Heres where the burden of the algorithm setup lies.
-        Disposable<std::vector<Real> > 
-            lossProbability(      
+        std::vector<Real> lossProbability(      
                 const Date& date,
                 // expected exposures at the passed date, no wrong way means
                 //  no dependence of the exposure with the mkt factor 
                 const std::vector<Real>& bsktNots,
                 const std::vector<Real>& uncondDefProbInv, 
                             const std::vector<Real>&  mktFactor) const;
-    protected:
+
         const ext::shared_ptr<LLM> copula_;
 
         // cached arguments:
@@ -158,7 +145,7 @@ namespace QuantLib {
         distribution of a given number of defaults.
     */
     template< class LLM>
-    Disposable<std::vector<Real> > BinomialLossModel<LLM>::lossProbability(
+    std::vector<Real> BinomialLossModel<LLM>::lossProbability(
         const Date& date, 
         const std::vector<Real>& bsktNots,
         const std::vector<Real>& uncondDefProbInv, 
@@ -180,7 +167,7 @@ namespace QuantLib {
         std::vector<Real> lgdsLeft;
         std::transform(fractionalEL.begin(), fractionalEL.end(), 
             bsktNots.begin(), std::back_inserter(lgdsLeft), 
-            std::multiplies<Real>());
+            std::multiplies<>());
         Real avgLgd = 
             std::accumulate(lgdsLeft.begin(), lgdsLeft.end(), Real(0.)) /
                 bsktSize;
@@ -191,9 +178,9 @@ namespace QuantLib {
                 copula_->conditionalDefaultProbabilityInvP(uncondDefProbInv[j],
                     j, mktFactors);
         // of full portfolio:
-        Real avgProb = avgLgd <= QL_EPSILON ? 0. : // only if all are 0
+        Real avgProb = avgLgd <= QL_EPSILON ? Real(0.) : // only if all are 0
                 std::inner_product(condDefProb.begin(), 
-                    condDefProb.end(), lgdsLeft.begin(), 0.)
+                    condDefProb.end(), lgdsLeft.begin(), Real(0.))
                 / (avgLgd * bsktSize);
         // model parameters:
         Real m = avgProb * bsktSize;
@@ -205,21 +192,21 @@ namespace QuantLib {
         std::vector<Probability> oneMinusDefProb;//: 1.-condDefProb[j]
         std::transform(condDefProb.begin(), condDefProb.end(), 
                        std::back_inserter(oneMinusDefProb), 
-                       subtract_from<Real>(1.0));
+                       [](Real x) -> Real { return 1.0-x; });
 
         //breaks condDefProb and lgdsLeft to spare memory
         std::transform(condDefProb.begin(), condDefProb.end(), 
             oneMinusDefProb.begin(), condDefProb.begin(), 
-            std::multiplies<Real>());
+            std::multiplies<>());
         std::transform(lgdsLeft.begin(), lgdsLeft.end(), 
-            lgdsLeft.begin(), lgdsLeft.begin(), std::multiplies<Real>());
+            lgdsLeft.begin(), lgdsLeft.begin(), std::multiplies<>());
         Real variance = std::inner_product(condDefProb.begin(), 
-            condDefProb.end(), lgdsLeft.begin(), 0.);
+            condDefProb.end(), lgdsLeft.begin(), Real(0.));
 
-        variance = avgLgd <= QL_EPSILON ? 0. : 
+        variance = avgLgd <= QL_EPSILON ? Real(0.) : 
             variance / (bsktSize * bsktSize * avgLgd * avgLgd );
-        Real sumAves = -std::pow(ceilAveProb-m, 2) 
-            - (std::pow(floorAveProb-m, 2) - std::pow(ceilAveProb,2.)) 
+        Real sumAves = -squared(ceilAveProb-m)
+            - (squared(floorAveProb-m) - squared(ceilAveProb))
                 * (ceilAveProb-m);
         Real alpha = (variance * bsktSize + sumAves) 
             / (varianceBinom * bsktSize + sumAves);
@@ -277,28 +264,20 @@ namespace QuantLib {
         std::vector<Real> lgdsLeft;
         std::transform(fractionalEL.begin(), fractionalEL.end(), 
                        reminingNots.begin(), std::back_inserter(lgdsLeft),
-                       std::multiplies<Real>());
+                       std::multiplies<>());
         return std::accumulate(lgdsLeft.begin(), lgdsLeft.end(), Real(0.)) 
             / (bsktSize*notBskt);
     }
 
     template< class LLM>
-    Disposable<std::vector<Real> >
-        BinomialLossModel<LLM>::lossPoints(const Date& d) const 
+    std::vector<Real> BinomialLossModel<LLM>::lossPoints(const Date& d) const 
     {
-        using namespace ext::placeholders;
         std::vector<Real> notionals = basket_->remainingNotionals(d);
 
         Real aveLossFrct = copula_->integratedExpectedValue(
-            ext::function<Real (const std::vector<Real>& v1)>(
-                ext::bind(
-                    &BinomialLossModel<LLM>::averageLoss,
-                    this,
-                    ext::cref(d),
-                    ext::cref(notionals),
-                    _1)
-                )
-            );
+            [&](const std::vector<Real>& v1) {
+                return averageLoss(d, notionals, v1);
+            });
 
         std::vector<Real> data;
         Size dataSize = basket_->remainingSize() + 1;
@@ -332,7 +311,6 @@ namespace QuantLib {
 
     template< class LLM>
     Real BinomialLossModel<LLM>::expectedTrancheLoss(const Date& d) const {
-        using namespace ext::placeholders;
         std::vector<Real> lossVals  = lossPoints(d);
         std::vector<Real> notionals = basket_->remainingNotionals(d);
         std::vector<Probability> invProbs = 
@@ -342,21 +320,14 @@ namespace QuantLib {
                 copula_->inverseCumulativeY(invProbs[iName], iName);
             
         return copula_->integratedExpectedValue(
-            ext::function<Real (const std::vector<Real>& v1)>(
-                ext::bind(&BinomialLossModel<LLM>::condTrancheLoss,
-                            this,
-                            ext::cref(d), 
-                            ext::cref(lossVals), 
-                            ext::cref(notionals), 
-                            ext::cref(invProbs), 
-                            _1))
-            );
+            [&](const std::vector<Real>& v1) {
+                return condTrancheLoss(d, lossVals, notionals, invProbs, v1);
+            });
     }
 
 
     template< class LLM>
-    Disposable<std::map<Real, Probability> > 
-        BinomialLossModel<LLM>::lossDistribution(const Date& d) const 
+    std::map<Real, Probability> BinomialLossModel<LLM>::lossDistribution(const Date& d) const 
     {
         std::map<Real, Probability> distrib;
         std::vector<Real> lossPts = lossPoints(d);
@@ -384,7 +355,7 @@ namespace QuantLib {
 
         if(perc == 1.) return dist.rbegin()->first;
         if(perc == 0.) return dist.begin()->first;
-        std::map<Real, Probability>::const_iterator itdist = dist.begin();
+        auto itdist = dist.begin();
         while (itdist->second <= perc) ++itdist;
         Real valPlus = itdist->second;
         Real xPlus   = itdist->first;

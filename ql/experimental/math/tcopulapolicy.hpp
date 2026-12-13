@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -21,10 +21,9 @@
 #define quantlib_tcopula_policy_hpp
 
 #include <ql/errors.hpp>
-#include <ql/utilities/disposable.hpp>
 #include <ql/experimental/math/convolvedstudentt.hpp>
-#include <ql/functional.hpp>
 #include <boost/math/distributions/students_t.hpp>
+#include <functional>
 #include <vector>
 
 namespace QuantLib {
@@ -86,7 +85,7 @@ namespace QuantLib {
             The iVariable parameter is the index of the requested variable.
         */
         Probability cumulativeY(Real val, Size iVariable) const {
-    #if defined(QL_EXTRA_SAFETY_CHECKS)
+    #ifdef QL_EXTRA_SAFETY_CHECKS
             QL_REQUIRE(iVariable < latentVarsCumul_.size(), 
                 "Latent variable index out of bounds.");
     #endif
@@ -103,7 +102,7 @@ namespace QuantLib {
           depending on those values.
         */
         Probability density(const std::vector<Real>& m) const {
-    #if defined(QL_EXTRA_SAFETY_CHECKS)
+    #ifdef QL_EXTRA_SAFETY_CHECKS
             QL_REQUIRE(m.size() == distributions_.size()-1, 
                 "Incompatible sample and latent model sizes");
     #endif
@@ -119,7 +118,7 @@ namespace QuantLib {
           of the factors' distributions.
         */
         Real inverseCumulativeY(Probability p, Size iVariable) const {
-    #if defined(QL_EXTRA_SAFETY_CHECKS)
+    #ifdef QL_EXTRA_SAFETY_CHECKS
             QL_REQUIRE(iVariable < latentVarsCumul_.size(), 
                 "Latent variable index out of bounds.");
     #endif
@@ -137,7 +136,7 @@ namespace QuantLib {
           systemic factor iFactor.
         */
         Real inverseCumulativeDensity(Probability p, Size iFactor) const {
-    #if defined(QL_EXTRA_SAFETY_CHECKS)
+    #ifdef QL_EXTRA_SAFETY_CHECKS
             QL_REQUIRE(iFactor < distributions_.size()-1, 
                 "Random factor variable index out of bounds.");
     #endif
@@ -145,15 +144,12 @@ namespace QuantLib {
                 * varianceFactors_[iFactor];
         }
         //to use this (by default) version, the generator must be a uniform one.
-        Disposable<std::vector<Real> > 
-            allFactorCumulInverter(const std::vector<Real>& probs) const;
+        std::vector<Real> allFactorCumulInverter(const std::vector<Real>& probs) const;
     private:
-        mutable std::vector<boost::math::students_t_distribution<> > 
-            distributions_;
+        mutable std::vector<boost::math::students_t_distribution<Real> > distributions_;
         mutable std::vector<Real> varianceFactors_;
         mutable std::vector<CumulativeBehrensFisher> latentVarsCumul_;
-        mutable std::vector<InverseCumulativeBehrensFisher> 
-            latentVarsInverters_;
+        mutable std::vector<InverseCumulativeBehrensFisher> latentVarsInverters_;
     };
 
 }

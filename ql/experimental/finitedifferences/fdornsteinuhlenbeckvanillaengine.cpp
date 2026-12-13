@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -18,35 +18,35 @@
 */
 
 #include <ql/exercise.hpp>
-#include <ql/termstructures/yieldtermstructure.hpp>
-#include <ql/processes/ornsteinuhlenbeckprocess.hpp>
-#include <ql/methods/finitedifferences/solvers/fdm1dimsolver.hpp>
+#include <ql/experimental/finitedifferences/fdornsteinuhlenbeckvanillaengine.hpp>
 #include <ql/methods/finitedifferences/meshers/fdmmeshercomposite.hpp>
 #include <ql/methods/finitedifferences/meshers/fdmsimpleprocess1dmesher.hpp>
 #include <ql/methods/finitedifferences/operators/fdmlinearoplayout.hpp>
 #include <ql/methods/finitedifferences/operators/fdmornsteinuhlenbeckop.hpp>
-#include <ql/methods/finitedifferences/utilities/fdminnervaluecalculator.hpp>
+#include <ql/methods/finitedifferences/solvers/fdm1dimsolver.hpp>
 #include <ql/methods/finitedifferences/stepconditions/fdmstepconditioncomposite.hpp>
-#include <ql/experimental/finitedifferences/fdornsteinuhlenbeckvanillaengine.hpp>
+#include <ql/methods/finitedifferences/utilities/fdminnervaluecalculator.hpp>
+#include <ql/processes/ornsteinuhlenbeckprocess.hpp>
+#include <ql/termstructures/yieldtermstructure.hpp>
+#include <utility>
 
 namespace QuantLib {
 
     namespace {
         class FdmOUInnerValue : public FdmInnerValueCalculator {
           public:
-            FdmOUInnerValue(
-                const ext::shared_ptr<Payoff>& payoff,
-                const ext::shared_ptr<FdmMesher>& mesher,
-                Size direction)
-          : payoff_(payoff), mesher_(mesher), direction_ (direction) { }
+            FdmOUInnerValue(ext::shared_ptr<Payoff> payoff,
+                            ext::shared_ptr<FdmMesher> mesher,
+                            Size direction)
+            : payoff_(std::move(payoff)), mesher_(std::move(mesher)), direction_(direction) {}
 
 
-            Real innerValue(const FdmLinearOpIterator& iter, Time t) {
+            Real innerValue(const FdmLinearOpIterator& iter, Time) override {
                 const Real s = mesher_->location(iter, direction_);
                 return (*payoff_)(s);
             }
 
-            Real avgInnerValue(const FdmLinearOpIterator& iter, Time t) {
+            Real avgInnerValue(const FdmLinearOpIterator& iter, Time t) override {
                 return innerValue(iter, t);
             }
 
@@ -58,16 +58,31 @@ namespace QuantLib {
     }
 
     FdOrnsteinUhlenbeckVanillaEngine::FdOrnsteinUhlenbeckVanillaEngine(
-            const ext::shared_ptr<OrnsteinUhlenbeckProcess>& process,
-            const ext::shared_ptr<YieldTermStructure>& rTS,
-            Size tGrid, Size xGrid, Size dampingSteps,
-            Real epsilon,
-            const FdmSchemeDesc& schemeDesc)
-    : process_(process),
-      rTS_(rTS),
-      tGrid_(tGrid), xGrid_(xGrid), dampingSteps_(dampingSteps),
-      epsilon_(epsilon),
-      schemeDesc_(schemeDesc) {
+        ext::shared_ptr<OrnsteinUhlenbeckProcess> process,
+        const ext::shared_ptr<YieldTermStructure>& rTS,
+        Size tGrid,
+        Size xGrid,
+        Size dampingSteps,
+        Real epsilon,
+        const FdmSchemeDesc& schemeDesc)
+    : process_(std::move(process)), rTS_(rTS), tGrid_(tGrid), xGrid_(xGrid),
+      dampingSteps_(dampingSteps), epsilon_(epsilon), schemeDesc_(schemeDesc) {
+        registerWith(process_);
+        registerWith(rTS);
+    }
+
+    FdOrnsteinUhlenbeckVanillaEngine::FdOrnsteinUhlenbeckVanillaEngine(
+        ext::shared_ptr<OrnsteinUhlenbeckProcess> process,
+        const ext::shared_ptr<YieldTermStructure>& rTS,
+        DividendSchedule dividends,
+        Size tGrid,
+        Size xGrid,
+        Size dampingSteps,
+        Real epsilon,
+        const FdmSchemeDesc& schemeDesc)
+    : process_(std::move(process)), rTS_(rTS),
+      dividends_(std::move(dividends)), tGrid_(tGrid), xGrid_(xGrid),
+      dampingSteps_(dampingSteps), epsilon_(epsilon), schemeDesc_(schemeDesc) {
         registerWith(process_);
         registerWith(rTS);
     }
@@ -98,7 +113,7 @@ namespace QuantLib {
         // 3. Step conditions
         const ext::shared_ptr<FdmStepConditionComposite> conditions =
             FdmStepConditionComposite::vanillaComposite(
-                                    arguments_.cashFlow, arguments_.exercise,
+                                    dividends_, arguments_.exercise,
                                     mesher, calculator,
                                     referenceDate, dc);
 
@@ -109,8 +124,8 @@ namespace QuantLib {
         FdmSolverDesc solverDesc = { mesher, boundaries, conditions, calculator,
                                      maturity, tGrid_, dampingSteps_ };
 
-        const ext::shared_ptr<FdmOrnsteinUhlenbackOp> op(
-            new FdmOrnsteinUhlenbackOp(mesher, process_, rTS_, 0));
+        const ext::shared_ptr<FdmOrnsteinUhlenbeckOp> op(
+            new FdmOrnsteinUhlenbeckOp(mesher, process_, rTS_, 0));
 
         const ext::shared_ptr<Fdm1DimSolver> solver(
                 new Fdm1DimSolver(solverDesc, schemeDesc_, op));

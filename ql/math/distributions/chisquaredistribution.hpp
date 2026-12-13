@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -26,32 +26,19 @@
 #define quantlib_chi_square_distribution_hpp
 
 #include <ql/types.hpp>
-#include <functional>
 
 namespace QuantLib {
 
     class CumulativeChiSquareDistribution {
       public:
-        typedef Real argument_type;
-        typedef Real result_type;
-
-        CumulativeChiSquareDistribution(Real df) : df_(df) {}
+        explicit CumulativeChiSquareDistribution(Real df) : df_(df) {}
         Real operator()(Real x) const;
       private:
         Real df_;
     };
 
-    /*! \deprecated Use CumulativeChiSquareDistribution instead.
-                    Deprecated in version 1.12.
-    */
-    QL_DEPRECATED
-    typedef CumulativeChiSquareDistribution ChiSquareDistribution;
-
     class NonCentralCumulativeChiSquareDistribution {
       public:
-        typedef Real argument_type;
-        typedef Real result_type;
-
         NonCentralCumulativeChiSquareDistribution(Real df, Real ncp)
         : df_(df), ncp_(ncp) {}
         Real operator()(Real x) const;
@@ -59,17 +46,8 @@ namespace QuantLib {
         Real df_, ncp_;
     };
 
-    /*! \deprecated Use NonCentralCumulativeChiSquareDistribution instead.
-                    Deprecated in version 1.12.
-    */
-    QL_DEPRECATED
-    typedef NonCentralCumulativeChiSquareDistribution NonCentralChiSquareDistribution;
-
     class NonCentralCumulativeChiSquareSankaranApprox {
       public:
-        typedef Real argument_type;
-        typedef Real result_type;
-
         NonCentralCumulativeChiSquareSankaranApprox(Real df, Real ncp)
         : df_(df), ncp_(ncp) {}
         Real operator()(Real x) const;
@@ -79,9 +57,6 @@ namespace QuantLib {
 
     class InverseNonCentralCumulativeChiSquareDistribution {
       public:
-        typedef Real argument_type;
-        typedef Real result_type;
-
         InverseNonCentralCumulativeChiSquareDistribution(Real df, Real ncp,
                                                Size maxEvaluations=10,
                                                Real accuracy = 1e-8);
@@ -93,12 +68,6 @@ namespace QuantLib {
         const Size maxEvaluations_;
         const Real accuracy_;
     };
-
-    /*! \deprecated Use InverseNonCentralCumulativeChiSquareDistribution instead.
-	            Deprecated in version 1.12.
-    */
-    QL_DEPRECATED
-    typedef InverseNonCentralCumulativeChiSquareDistribution InverseNonCentralChiSquareDistribution;
 
 }
 

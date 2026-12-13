@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -20,10 +20,11 @@
 /*! \file parameterizedlocalvolsurface.cpp
 */
 
+#include <ql/shared_ptr.hpp>
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/termstructures/volatility/equityfx/fixedlocalvolsurface.hpp>
 #include <ql/termstructures/volatility/equityfx/gridmodellocalvolsurface.hpp>
-#include <ql/functional.hpp>
+#include <functional>
 #include <algorithm>
 
 namespace QuantLib {
@@ -56,7 +57,7 @@ namespace QuantLib {
             times_[i] = dayCounter.yearFraction(referenceDate_, dates[i]);
         }
 
-        generateArguments();
+        GridModelLocalVolSurface::generateArguments();
     }
 
     void GridModelLocalVolSurface::update() {
@@ -83,13 +84,12 @@ namespace QuantLib {
     }
 
     void GridModelLocalVolSurface::generateArguments() {
-        using namespace ext::placeholders;
-        const ext::shared_ptr<Matrix> localVolMatrix(
-            new Matrix(strikes_.front()->size(), times_.size()));
+        const auto localVolMatrix = ext::make_shared<Matrix>(
+            strikes_.front()->size(), times_.size());
 
         std::transform(arguments_.begin(), arguments_.end(),
                        localVolMatrix->begin(),
-                       ext::bind(&Parameter::operator(), _1, 0.0));
+                       [](const Parameter& p) { return p(0.0); });
 
         localVol_ = ext::make_shared<FixedLocalVolSurface>(
                 referenceDate_,

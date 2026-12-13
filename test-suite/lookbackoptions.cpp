@@ -12,29 +12,38 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "lookbackoptions.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/time/daycounters/actual360.hpp>
 #include <ql/instruments/lookbackoption.hpp>
-#include <ql/pricingengines/lookback/analyticcontinuousfloatinglookback.hpp>
 #include <ql/pricingengines/lookback/analyticcontinuousfixedlookback.hpp>
-#include <ql/pricingengines/lookback/analyticcontinuouspartialfloatinglookback.hpp>
+#include <ql/pricingengines/lookback/analyticcontinuousfloatinglookback.hpp>
 #include <ql/pricingengines/lookback/analyticcontinuouspartialfixedlookback.hpp>
-#include <ql/termstructures/yield/flatforward.hpp>
-#include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
-#include <ql/utilities/dataformatters.hpp>
+#include <ql/pricingengines/lookback/analyticcontinuouspartialfloatinglookback.hpp>
+#include <ql/pricingengines/lookback/mclookbackengine.hpp>
+#include <ql/pricingengines/vanilla/analyticeuropeanengine.hpp>
 #include <ql/processes/blackscholesprocess.hpp>
+#include <ql/shared_ptr.hpp>
+#include <ql/termstructures/volatility/equityfx/blackconstantvol.hpp>
+#include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/time/daycounters/actual360.hpp>
+#include <ql/utilities/dataformatters.hpp>
+#include <cmath>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
+
+BOOST_AUTO_TEST_SUITE(LookbackOptionTests)
+
+#undef REPORT_FAILURE_FLOATING
 #define REPORT_FAILURE_FLOATING(greekName, minmax, payoff, exercise, \
                                 s, q, r, today, v, \
                                 expected, calculated, error, tolerance) \
@@ -53,6 +62,7 @@ using namespace boost::unit_test_framework;
         << "    error:            " << error << "\n" \
         << "    tolerance:        " << tolerance);
 
+#undef REPORT_FAILURE_FIXED
 #define REPORT_FAILURE_FIXED(greekName, minmax, payoff, exercise, \
                              s, q, r, today, v, \
                              expected, calculated, error, tolerance) \
@@ -72,30 +82,35 @@ using namespace boost::unit_test_framework;
         << "    error:            " << error << "\n" \
         << "    tolerance:        " << tolerance);
 
-namespace {
+#undef REPORT_FAILURE_MC
+#define REPORT_FAILURE_MC(lookbackType, optionType, analytical, monteCarlo, tolerance) \
+    BOOST_ERROR( \
+        "Analytical and MC " << lookbackType << " " << optionType << " values differed by more than tolerance" << "\n" \
+        << "    Analytical:    " << analytical << "\n" \
+        << "    Monte Carlo:   " << monteCarlo << "\n" \
+        << "    tolerance:     " << tolerance << "\n" \
+        << "    difference:    " << std::abs(analytical - monteCarlo));
 
-    struct LookbackOptionData {
-        Option::Type type;
-        Real strike;
-        Real minmax;
-        Real s;        // spot
-        Rate q;        // dividend
-        Rate r;        // risk-free rate
-        Time t;        // time to maturity
-        Volatility v;  // volatility
+struct LookbackOptionData {
+    Option::Type type;
+    Real strike;
+    Real minmax;
+    Real s;        // spot
+    Rate q;        // dividend
+    Rate r;        // risk-free rate
+    Time t;        // time to maturity
+    Volatility v;  // volatility
 
-        //Partial-time lookback options:
-        Real l;        // level above/below actual extremum
-        Real t1;       // time to start of lookback period
+    //Partial-time lookback options:
+    Real l;        // level above/below actual extremum
+    Real t1;       // time to start of lookback period
 
-        Real result;   // result
-        Real tol;      // tolerance
-    };
-
-}
+    Real result;   // result
+    Real tol;      // tolerance
+};
 
 
-void LookbackOptionTest::testAnalyticContinuousFloatingLookback() {
+BOOST_AUTO_TEST_CASE(testAnalyticContinuousFloatingLookback) {
 
     BOOST_TEST_MESSAGE(
            "Testing analytic continuous floating-strike lookback options...");
@@ -123,25 +138,24 @@ void LookbackOptionTest::testAnalyticContinuousFloatingLookback() {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
-    for (Size i=0; i<LENGTH(values); i++) {
-        Date exDate = today + Integer(values[i].t*360+0.5);
+    for (auto& value : values) {
+        Date exDate = today + timeToDays(value.t);
         ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
 
-        spot ->setValue(values[i].s);
-        qRate->setValue(values[i].q);
-        rRate->setValue(values[i].r);
-        vol  ->setValue(values[i].v);
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vol->setValue(value.v);
 
-        ext::shared_ptr<FloatingTypePayoff> payoff(
-                                      new FloatingTypePayoff(values[i].type));
+        auto payoff = ext::make_shared<FloatingTypePayoff>(value.type);
 
         ext::shared_ptr<BlackScholesMertonProcess> stochProcess(
                             new BlackScholesMertonProcess(
@@ -153,26 +167,21 @@ void LookbackOptionTest::testAnalyticContinuousFloatingLookback() {
         ext::shared_ptr<PricingEngine> engine(
                   new AnalyticContinuousFloatingLookbackEngine(stochProcess));
 
-        ContinuousFloatingLookbackOption option(values[i].minmax,
-                                                payoff,
-                                                exercise);
+        ContinuousFloatingLookbackOption option(value.minmax, payoff, exercise);
         option.setPricingEngine(engine);
 
         Real calculated = option.NPV();
-        Real expected = values[i].result;
+        Real expected = value.result;
         Real error = std::fabs(calculated-expected);
-        if (error>values[i].tol) {
-            REPORT_FAILURE_FLOATING("value", values[i].minmax, payoff,
-                                    exercise, values[i].s, values[i].q,
-                                    values[i].r, today, values[i].v,
-                                    expected, calculated, error,
-                                    values[i].tol);
+        if (error > value.tol) {
+            REPORT_FAILURE_FLOATING("value", values[i].minmax, payoff, exercise, value.s, value.q,
+                                    value.r, today, value.v, expected, calculated, error,
+                                    value.tol);
         }
     }
 }
 
-
-void LookbackOptionTest::testAnalyticContinuousFixedLookback() {
+BOOST_AUTO_TEST_CASE(testAnalyticContinuousFixedLookback) {
 
     BOOST_TEST_MESSAGE(
               "Testing analytic continuous fixed-strike lookback options...");
@@ -223,25 +232,24 @@ void LookbackOptionTest::testAnalyticContinuousFixedLookback() {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
-    for (Size i=0; i<LENGTH(values); i++) {
-        Date exDate = today + Integer(values[i].t*360+0.5);
+    for (auto& value : values) {
+        Date exDate = today + timeToDays(value.t);
         ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
 
-        spot ->setValue(values[i].s);
-        qRate->setValue(values[i].q);
-        rRate->setValue(values[i].r);
-        vol  ->setValue(values[i].v);
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vol->setValue(value.v);
 
-        ext::shared_ptr<StrikedTypePayoff> payoff(
-                     new PlainVanillaPayoff(values[i].type, values[i].strike));
+        ext::shared_ptr<StrikedTypePayoff> payoff(new PlainVanillaPayoff(value.type, value.strike));
 
         ext::shared_ptr<BlackScholesMertonProcess> stochProcess(
                             new BlackScholesMertonProcess(
@@ -253,24 +261,106 @@ void LookbackOptionTest::testAnalyticContinuousFixedLookback() {
         ext::shared_ptr<PricingEngine> engine(
                      new AnalyticContinuousFixedLookbackEngine(stochProcess));
 
-        ContinuousFixedLookbackOption option(values[i].minmax,
-                                             payoff,
-                                             exercise);
+        ContinuousFixedLookbackOption option(value.minmax, payoff, exercise);
         option.setPricingEngine(engine);
 
         Real calculated = option.NPV();
-        Real expected = values[i].result;
+        Real expected = value.result;
         Real error = std::fabs(calculated-expected);
-        if (error>values[i].tol) {
-            REPORT_FAILURE_FIXED("value", values[i].minmax, payoff, exercise,
-                                 values[i].s, values[i].q, values[i].r, today,
-                                 values[i].v, expected, calculated, error,
-                                 values[i].tol);
+        if (error > value.tol) {
+            REPORT_FAILURE_FIXED("value", values[i].minmax, payoff, exercise, value.s, value.q,
+                                 value.r, today, value.v, expected, calculated, error, value.tol);
         }
     }
 }
 
-void LookbackOptionTest::testAnalyticContinuousPartialFloatingLookback() {
+BOOST_AUTO_TEST_CASE(testAnalyticContinuousLookbackZeroCarry) {
+
+    BOOST_TEST_MESSAGE(
+           "Testing analytic continuous lookback options with zero carry...");
+
+    // with r equal to q the formulas are 0/0; the expected values are their
+    // limit, evaluated in 50-digit arithmetic
+
+    LookbackOptionData floatingValues[] = {
+        // type,             strike, minmax, s,     q,    r,    t,    v,    l, t1, result,             tol
+        {  Option::Call,     0,       90,    100.0, 0.05, 0.05, 1.00, 0.30, 0, 0,  21.817075601551579, 1.0e-8},
+        {  Option::Put,      0,      110,    100.0, 0.05, 0.05, 1.00, 0.30, 0, 0,  26.407720137984153, 1.0e-8},
+    };
+
+    LookbackOptionData fixedValues[] = {
+        // type,             strike, minmax, s,     q,    r,    t,    v,    l, t1, result,             tol
+        {  Option::Call,     95,     110,    100.0, 0.05, 0.05, 1.00, 0.30, 0, 0,  31.163867260487723, 1.0e-8},
+        {  Option::Call,     105,    100,    100.0, 0.05, 0.05, 1.00, 0.30, 0, 0,  20.604933499041011, 1.0e-8},
+        {  Option::Put,      105,     90,    100.0, 0.05, 0.05, 1.00, 0.30, 0, 0,  26.573222724055149, 1.0e-8},
+        {  Option::Put,      95,     100,    100.0, 0.05, 0.05, 1.00, 0.30, 0, 0,  16.226584162874658, 1.0e-8},
+    };
+
+    DayCounter dc = Actual360();
+    Date today = Date::todaysDate();
+
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
+
+    ext::shared_ptr<BlackScholesMertonProcess> stochProcess(
+                        new BlackScholesMertonProcess(
+                                   Handle<Quote>(spot),
+                                   Handle<YieldTermStructure>(qTS),
+                                   Handle<YieldTermStructure>(rTS),
+                                   Handle<BlackVolTermStructure>(volTS)));
+
+    for (auto& value : floatingValues) {
+        ext::shared_ptr<Exercise> exercise(
+                          new EuropeanExercise(today + timeToDays(value.t)));
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vol->setValue(value.v);
+
+        auto payoff = ext::make_shared<FloatingTypePayoff>(value.type);
+        ContinuousFloatingLookbackOption option(value.minmax, payoff, exercise);
+        option.setPricingEngine(ext::shared_ptr<PricingEngine>(
+                  new AnalyticContinuousFloatingLookbackEngine(stochProcess)));
+
+        Real calculated = option.NPV();
+        Real error = std::fabs(calculated - value.result);
+        if (!(error <= value.tol)) {
+            REPORT_FAILURE_FLOATING("value", value.minmax, payoff, exercise, value.s, value.q,
+                                    value.r, today, value.v, value.result, calculated, error,
+                                    value.tol);
+        }
+    }
+
+    for (auto& value : fixedValues) {
+        ext::shared_ptr<Exercise> exercise(
+                          new EuropeanExercise(today + timeToDays(value.t)));
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vol->setValue(value.v);
+
+        ext::shared_ptr<StrikedTypePayoff> payoff(
+                                 new PlainVanillaPayoff(value.type, value.strike));
+        ContinuousFixedLookbackOption option(value.minmax, payoff, exercise);
+        option.setPricingEngine(ext::shared_ptr<PricingEngine>(
+                  new AnalyticContinuousFixedLookbackEngine(stochProcess)));
+
+        Real calculated = option.NPV();
+        Real error = std::fabs(calculated - value.result);
+        if (!(error <= value.tol)) {
+            REPORT_FAILURE_FIXED("value", value.minmax, payoff, exercise, value.s, value.q,
+                                 value.r, today, value.v, value.result, calculated, error,
+                                 value.tol);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testAnalyticContinuousPartialFloatingLookback) {
 
     BOOST_TEST_MESSAGE(
            "Testing analytic continuous partial floating-strike lookback options...");
@@ -333,25 +423,24 @@ void LookbackOptionTest::testAnalyticContinuousPartialFloatingLookback() {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
-    for (Size i=0; i<LENGTH(values); i++) {
-        Date exDate = today + Integer(values[i].t*360+0.5);
+    for (auto& value : values) {
+        Date exDate = today + timeToDays(value.t);
         ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
 
-        spot ->setValue(values[i].s);
-        qRate->setValue(values[i].q);
-        rRate->setValue(values[i].r);
-        vol  ->setValue(values[i].v);
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vol->setValue(value.v);
 
-        ext::shared_ptr<FloatingTypePayoff> payoff(
-                                      new FloatingTypePayoff(values[i].type));
+        auto payoff = ext::make_shared<FloatingTypePayoff>(value.type);
 
         ext::shared_ptr<BlackScholesMertonProcess> stochProcess(
                             new BlackScholesMertonProcess(
@@ -363,28 +452,23 @@ void LookbackOptionTest::testAnalyticContinuousPartialFloatingLookback() {
         ext::shared_ptr<PricingEngine> engine(
                   new AnalyticContinuousPartialFloatingLookbackEngine(stochProcess));
 
-        Date lookbackEnd = today + Integer(values[i].t1*360+0.5);
-        ContinuousPartialFloatingLookbackOption option(values[i].minmax,
-                                                values[i].l,
-                                                lookbackEnd,
-                                                payoff,
-                                                exercise);
+        Date lookbackEnd = today + timeToDays(value.t1);
+        ContinuousPartialFloatingLookbackOption option(value.minmax, value.l, lookbackEnd, payoff,
+                                                       exercise);
         option.setPricingEngine(engine);
 
         Real calculated = option.NPV();
-        Real expected = values[i].result;
+        Real expected = value.result;
         Real error = std::fabs(calculated-expected);
-        if (error>values[i].tol) {
-            REPORT_FAILURE_FLOATING("value", values[i].minmax, payoff,
-                                    exercise, values[i].s, values[i].q,
-                                    values[i].r, today, values[i].v,
-                                    expected, calculated, error,
-                                    values[i].tol);
+        if (error > value.tol) {
+            REPORT_FAILURE_FLOATING("value", values[i].minmax, payoff, exercise, value.s, value.q,
+                                    value.r, today, value.v, expected, calculated, error,
+                                    value.tol);
         }
     }
 }
 
-void LookbackOptionTest::testAnalyticContinuousPartialFixedLookback() {
+BOOST_AUTO_TEST_CASE(testAnalyticContinuousPartialFixedLookback) {
 
     BOOST_TEST_MESSAGE(
               "Testing analytic continuous fixed-strike lookback options...");
@@ -444,25 +528,24 @@ void LookbackOptionTest::testAnalyticContinuousPartialFixedLookback() {
     DayCounter dc = Actual360();
     Date today = Date::todaysDate();
 
-    ext::shared_ptr<SimpleQuote> spot(new SimpleQuote(0.0));
-    ext::shared_ptr<SimpleQuote> qRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> qTS = flatRate(today, qRate, dc);
-    ext::shared_ptr<SimpleQuote> rRate(new SimpleQuote(0.0));
-    ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, rRate, dc);
-    ext::shared_ptr<SimpleQuote> vol(new SimpleQuote(0.0));
-    ext::shared_ptr<BlackVolTermStructure> volTS = flatVol(today, vol, dc);
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
 
-    for (Size i=0; i<LENGTH(values); i++) {
-        Date exDate = today + Integer(values[i].t*360+0.5);
+    for (auto& value : values) {
+        Date exDate = today + timeToDays(value.t);
         ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
 
-        spot ->setValue(values[i].s);
-        qRate->setValue(values[i].q);
-        rRate->setValue(values[i].r);
-        vol  ->setValue(values[i].v);
+        spot->setValue(value.s);
+        qRate->setValue(value.q);
+        rRate->setValue(value.r);
+        vol->setValue(value.v);
 
-        ext::shared_ptr<StrikedTypePayoff> payoff(
-                     new PlainVanillaPayoff(values[i].type, values[i].strike));
+        ext::shared_ptr<StrikedTypePayoff> payoff(new PlainVanillaPayoff(value.type, value.strike));
 
         ext::shared_ptr<BlackScholesMertonProcess> stochProcess(
                             new BlackScholesMertonProcess(
@@ -474,35 +557,374 @@ void LookbackOptionTest::testAnalyticContinuousPartialFixedLookback() {
         ext::shared_ptr<PricingEngine> engine(
                      new AnalyticContinuousPartialFixedLookbackEngine(stochProcess));
 
-        Date lookbackStart = today + Integer(values[i].t1*360+0.5);
+        Date lookbackStart = today + timeToDays(value.t1);
         ContinuousPartialFixedLookbackOption option(lookbackStart,
                                              payoff,
                                              exercise);
         option.setPricingEngine(engine);
 
         Real calculated = option.NPV();
-        Real expected = values[i].result;
+        Real expected = value.result;
         Real error = std::fabs(calculated-expected);
-        if (error>values[i].tol) {
-            REPORT_FAILURE_FIXED("value", values[i].minmax, payoff, exercise,
-                                 values[i].s, values[i].q, values[i].r, today,
-                                 values[i].v, expected, calculated, error,
-                                 values[i].tol);
+        if (error > value.tol) {
+            REPORT_FAILURE_FIXED("value", values[i].minmax, payoff, exercise, value.s, value.q,
+                                 value.r, today, value.v, expected, calculated, error, value.tol);
         }
     }
 }
 
-test_suite* LookbackOptionTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("Lookback option tests");
+BOOST_AUTO_TEST_CASE(testPartialLookbackZeroCarry) {
+    BOOST_TEST_MESSAGE("Testing partial lookbacks with zero carry...");
 
-    suite->add(QUANTLIB_TEST_CASE(
-                &LookbackOptionTest::testAnalyticContinuousFloatingLookback));
-    suite->add(QUANTLIB_TEST_CASE(
-                &LookbackOptionTest::testAnalyticContinuousFixedLookback));
-    suite->add(QUANTLIB_TEST_CASE(
-                &LookbackOptionTest::testAnalyticContinuousPartialFloatingLookback));
-    suite->add(QUANTLIB_TEST_CASE(
-                &LookbackOptionTest::testAnalyticContinuousPartialFixedLookback));
-    return suite;
+    const Date today(20, October, 2026);
+    Settings::instance().evaluationDate() = today;
+    const DayCounter dc = Actual360();
+    auto spot = ext::make_shared<SimpleQuote>(100.0);
+    auto q = ext::make_shared<SimpleQuote>(0.02);
+    auto r = ext::make_shared<SimpleQuote>(0.05);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(spot), Handle<YieldTermStructure>(flatRate(today, q, dc)),
+        Handle<YieldTermStructure>(flatRate(today, r, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.20, dc)));
+    auto exercise = ext::make_shared<EuropeanExercise>(today + 360);
+
+    for (auto type : {Option::Call, Option::Put}) {
+        ContinuousPartialFixedLookbackOption fixed(
+            today + 180, ext::make_shared<PlainVanillaPayoff>(type, 100.0), exercise);
+        ContinuousPartialFloatingLookbackOption floating(
+            100.0, 1.0, today + 180, ext::make_shared<FloatingTypePayoff>(type), exercise);
+        auto fixedEngine = ext::make_shared<AnalyticContinuousPartialFixedLookbackEngine>(process);
+        auto floatingEngine =
+            ext::make_shared<AnalyticContinuousPartialFloatingLookbackEngine>(process);
+        ext::shared_ptr<PricingEngine> fixedMc =
+            MakeMCLookbackEngine<ContinuousPartialFixedLookbackOption, PseudoRandom>(process)
+                .withSteps(1024).withSamples(4095).withAntitheticVariate().withSeed(42);
+        ext::shared_ptr<PricingEngine> floatingMc =
+            MakeMCLookbackEngine<ContinuousPartialFloatingLookbackOption, PseudoRandom>(process)
+                .withSteps(1024).withSamples(4095).withAntitheticVariate().withSeed(42);
+
+        // Discretely sampled extrema bias the MC reference downwards.  The 0.60
+        // tolerance allows for that bias and sampling error on a spot of 100.
+        for (Rate yield : {0.02, 0.05}) {
+            q->setValue(yield);
+            fixed.setPricingEngine(fixedMc);
+            const Real fixedReference = fixed.NPV();
+            fixed.setPricingEngine(fixedEngine);
+            const Real fixedValue = fixed.NPV();
+            BOOST_CHECK_MESSAGE(std::fabs(fixedValue - fixedReference) < 0.60,
+                                "partial fixed " << type << ", q=" << yield
+                                << ": calculated " << fixedValue
+                                << ", MC reference " << fixedReference);
+            floating.setPricingEngine(floatingMc);
+            const Real floatingReference = floating.NPV();
+            floating.setPricingEngine(floatingEngine);
+            const Real floatingValue = floating.NPV();
+            BOOST_CHECK_MESSAGE(std::fabs(floatingValue - floatingReference) < 0.60,
+                                "partial floating " << type << ", q=" << yield
+                                << ": calculated " << floatingValue
+                                << ", MC reference " << floatingReference);
+        }
+    }
 }
 
+BOOST_AUTO_TEST_CASE(testPartialLookbackZeroCarryBoundaryLimits) {
+    BOOST_TEST_MESSAGE("Testing partial-lookback zero-carry vanilla and full-floating identities...");
+
+    const Date today(20, October, 2026);
+    Settings::instance().evaluationDate() = today;
+    const DayCounter dc = Actual360();
+    auto q = ext::make_shared<SimpleQuote>(0.05);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, q, dc)),
+        Handle<YieldTermStructure>(flatRate(today, 0.05, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, 0.20, dc)));
+    auto exercise = ext::make_shared<EuropeanExercise>(today + 360);
+
+    for (auto type : {Option::Call, Option::Put}) {
+        auto payoff = ext::make_shared<PlainVanillaPayoff>(type, 100.0);
+        ContinuousPartialFixedLookbackOption fixed(today + 360, payoff, exercise);
+        fixed.setPricingEngine(
+            ext::make_shared<AnalyticContinuousPartialFixedLookbackEngine>(process));
+        VanillaOption vanilla(payoff, exercise);
+        vanilla.setPricingEngine(ext::make_shared<AnalyticEuropeanEngine>(process));
+        auto floatingPayoff = ext::make_shared<FloatingTypePayoff>(type);
+        const Real minmax = type == Option::Call ? 90.0 : 110.0;
+        ContinuousPartialFloatingLookbackOption partial(
+            minmax, 1.0, today + 360, floatingPayoff, exercise);
+        partial.setPricingEngine(
+            ext::make_shared<AnalyticContinuousPartialFloatingLookbackEngine>(process));
+        ContinuousFloatingLookbackOption full(minmax, floatingPayoff, exercise);
+        full.setPricingEngine(ext::make_shared<AnalyticContinuousFloatingLookbackEngine>(process));
+        for (Rate yield : {0.02, 0.05, 0.05 - 1.0e-12, 0.05 + 1.0e-12}) {
+            q->setValue(yield);
+            // A single observation is a vanilla option.  Observing to expiry
+            // with unit lambda is the full floating lookback contract.
+            QL_CHECK_SMALL(fixed.NPV() - vanilla.NPV(), 1.0e-8);
+            QL_CHECK_SMALL(partial.NPV() - full.NPV(), 1.0e-8);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testPartialLookbackZeroCarryContinuity) {
+    BOOST_TEST_MESSAGE("Testing partial-lookback continuity at zero carry...");
+
+    const Date today(20, October, 2026);
+    Settings::instance().evaluationDate() = today;
+    const DayCounter dc = Actual360();
+    const Rate r = 0.05;
+    const Volatility sigma = 0.20;
+
+    auto q = ext::make_shared<SimpleQuote>(r);
+    auto process = ext::make_shared<BlackScholesMertonProcess>(
+        Handle<Quote>(ext::make_shared<SimpleQuote>(100.0)),
+        Handle<YieldTermStructure>(flatRate(today, q, dc)),
+        Handle<YieldTermStructure>(flatRate(today, r, dc)),
+        Handle<BlackVolTermStructure>(flatVol(today, sigma, dc)));
+    auto exercise = ext::make_shared<EuropeanExercise>(today + 360);
+
+    const auto checkContinuity = [&](Instrument& option) {
+        const auto valueAt = [&](Rate yield) {
+            q->setValue(yield);
+            const Real value = option.NPV();
+            BOOST_CHECK(std::isfinite(value));
+            return value;
+        };
+
+        const Real zero = valueAt(r);
+        for (Real epsilon : {1.0e-4, 1.0e-6}) {
+            const Real left = valueAt(r - epsilon);
+            const Real right = valueAt(r + epsilon);
+
+            // Both prices use the existing nonsingular formula.
+            // Individual differences are O(epsilon); their mean is O(epsilon^2).
+            QL_CHECK_SMALL(left - zero, 100.0 * epsilon + 1.0e-8);
+            QL_CHECK_SMALL(right - zero, 100.0 * epsilon + 1.0e-8);
+            QL_CHECK_SMALL(
+                0.5 * (left + right) - zero,
+                200.0 * epsilon * epsilon + 1.0e-8);
+        }
+
+        // Exercise both sides of the implementation's dimensionless cutoff.
+        const Rate carryCutoff = 0.5 * sigma * sigma * 1.0e-7;
+        for (Real sign : {-1.0, 1.0}) {
+            const Real inside = valueAt(r + sign * 0.99 * carryCutoff);
+            const Real outside = valueAt(r + sign * 1.01 * carryCutoff);
+            QL_CHECK_SMALL(outside - inside, 1.0e-6);
+        }
+
+        q->setValue(r);
+    };
+
+    for (auto type : {Option::Call, Option::Put}) {
+        for (Integer boundary : {90, 180, 270, 360}) {
+            for (Real strike : {90.0, 100.0, 110.0}) {
+                BOOST_TEST_CONTEXT("fixed " << type << ", boundary=" << boundary
+                                   << ", strike=" << strike) {
+                    ContinuousPartialFixedLookbackOption option(
+                        today + boundary,
+                        ext::make_shared<PlainVanillaPayoff>(type, strike),
+                        exercise);
+                    option.setPricingEngine(
+                        ext::make_shared<AnalyticContinuousPartialFixedLookbackEngine>(
+                            process));
+                    checkContinuity(option);
+                }
+            }
+
+            for (Real minmax : {100.0, type == Option::Call ? 90.0 : 110.0}) {
+                for (Real lambda : {1.0, type == Option::Call ? 1.1 : 0.9}) {
+                    BOOST_TEST_CONTEXT("floating " << type
+                                       << ", boundary=" << boundary
+                                       << ", minmax=" << minmax
+                                       << ", lambda=" << lambda) {
+                        ContinuousPartialFloatingLookbackOption option(
+                            minmax, lambda, today + boundary,
+                            ext::make_shared<FloatingTypePayoff>(type), exercise);
+                        option.setPricingEngine(
+                            ext::make_shared<
+                                AnalyticContinuousPartialFloatingLookbackEngine>(
+                                process));
+                        checkContinuity(option);
+                    }
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testMonteCarloLookback) {
+    BOOST_TEST_MESSAGE("Testing Monte Carlo engines for lookback options...");
+
+    Real tolerance = 0.1;
+
+    DayCounter dc = Actual360();
+    Date today = Date::todaysDate();
+
+    Real strike = 90;
+    Real t = 1;
+    Real t1= 0.25;
+
+    Date exDate = today + timeToDays(t);
+    ext::shared_ptr<Exercise> exercise(new EuropeanExercise(exDate));
+
+    auto spot = ext::make_shared<SimpleQuote>(0.0);
+    auto qRate = ext::make_shared<SimpleQuote>(0.0);
+    auto qTS = flatRate(today, qRate, dc);
+    auto rRate = ext::make_shared<SimpleQuote>(0.0);
+    auto rTS = flatRate(today, rRate, dc);
+    auto vol = ext::make_shared<SimpleQuote>(0.0);
+    auto volTS = flatVol(today, vol, dc);
+
+    spot ->setValue(100);
+    qRate->setValue(0);
+    rRate->setValue(0.06);
+    vol  ->setValue(0.1);
+
+    ext::shared_ptr<BlackScholesMertonProcess> stochProcess(
+        new BlackScholesMertonProcess(
+            Handle<Quote>(spot),
+            Handle<YieldTermStructure>(qTS),
+            Handle<YieldTermStructure>(rTS),
+            Handle<BlackVolTermStructure>(volTS)));
+
+    Option::Type types[] = { Option::Call, Option::Put };
+
+    for (auto type : types) {
+        ext::shared_ptr<StrikedTypePayoff> payoff(new PlainVanillaPayoff(type, strike));
+
+        /**
+         * Partial Fixed
+         * **/
+
+        Date lookbackStart = today + timeToDays(t1);
+        ContinuousPartialFixedLookbackOption partialFixedLookback(lookbackStart,
+                                                                  payoff,
+                                                                  exercise);
+        ext::shared_ptr<PricingEngine> engine(
+            new AnalyticContinuousPartialFixedLookbackEngine(stochProcess));
+        partialFixedLookback.setPricingEngine(engine);
+
+        Real analytical = partialFixedLookback.NPV();
+
+        ext::shared_ptr<PricingEngine> mcpartialfixedengine =
+            MakeMCLookbackEngine<ContinuousPartialFixedLookbackOption, PseudoRandom>
+            (stochProcess)
+            .withSteps(2000)
+            .withAntitheticVariate()
+            .withSeed(1)
+            .withAbsoluteTolerance(tolerance);
+
+        partialFixedLookback.setPricingEngine(mcpartialfixedengine);
+        Real monteCarlo = partialFixedLookback.NPV();
+
+        Real diff = std::abs(analytical - monteCarlo);
+
+        if (diff > tolerance){
+            REPORT_FAILURE_MC("Partial Fixed", type, analytical, monteCarlo, tolerance);
+        }
+
+        /**
+         * Fixed
+         * **/
+
+        Real minMax = 100;
+
+        ContinuousFixedLookbackOption fixedLookback(minMax,
+                                                    payoff,
+                                                    exercise);
+        ext::shared_ptr<PricingEngine> analyticalfixedengine(
+            new AnalyticContinuousFixedLookbackEngine(stochProcess));
+        fixedLookback.setPricingEngine(analyticalfixedengine);
+
+        analytical = fixedLookback.NPV();
+
+        ext::shared_ptr<PricingEngine> mcfixedengine =
+            MakeMCLookbackEngine<ContinuousFixedLookbackOption, PseudoRandom>
+            (stochProcess)
+            .withSteps(2000)
+            .withAntitheticVariate()
+            .withSeed(1)
+            .withAbsoluteTolerance(tolerance);
+
+        fixedLookback.setPricingEngine(mcfixedengine);
+        monteCarlo = fixedLookback.NPV();
+
+        diff = std::abs(analytical - monteCarlo);
+
+        if (diff > tolerance){
+            REPORT_FAILURE_MC("Fixed", type, analytical, monteCarlo, tolerance);
+        }
+
+        /**
+         * Partial Floating
+         * **/
+
+        Real lambda = 1;
+        Date lookbackEnd = today + timeToDays(t1);
+
+        auto floatingPayoff = ext::make_shared<FloatingTypePayoff>(type);
+
+        ContinuousPartialFloatingLookbackOption partialFloating(minMax,
+                                                                lambda,
+                                                                lookbackEnd,
+                                                                floatingPayoff,
+                                                                exercise);
+        ext::shared_ptr<PricingEngine> analyticalpartialFloatingengine(
+            new AnalyticContinuousPartialFloatingLookbackEngine(stochProcess));
+        partialFloating.setPricingEngine(analyticalpartialFloatingengine);
+
+        analytical = partialFloating.NPV();
+
+        ext::shared_ptr<PricingEngine> mcpartialfloatingengine =
+            MakeMCLookbackEngine<ContinuousPartialFloatingLookbackOption, PseudoRandom>
+            (stochProcess)
+            .withSteps(2000)
+            .withAntitheticVariate()
+            .withSeed(1)
+            .withAbsoluteTolerance(tolerance);
+
+        partialFloating.setPricingEngine(mcpartialfloatingengine);
+        monteCarlo = partialFloating.NPV();
+
+        diff = std::abs(analytical - monteCarlo);
+
+        if (diff > tolerance){
+            REPORT_FAILURE_MC("Partial Floating", type, analytical, monteCarlo, tolerance);
+        }
+
+        /**
+         * Floating
+         * **/
+
+        ContinuousFloatingLookbackOption floating(minMax,
+                                                  floatingPayoff,
+                                                  exercise);
+        ext::shared_ptr<PricingEngine> analyticalFloatingengine(
+            new AnalyticContinuousFloatingLookbackEngine(stochProcess));
+        floating.setPricingEngine(analyticalFloatingengine);
+
+        analytical = floating.NPV();
+
+        ext::shared_ptr<PricingEngine> mcfloatingengine =
+            MakeMCLookbackEngine<ContinuousFloatingLookbackOption, PseudoRandom>
+            (stochProcess)
+            .withSteps(2000)
+            .withAntitheticVariate()
+            .withSeed(1)
+            .withAbsoluteTolerance(tolerance);
+
+        floating.setPricingEngine(mcfloatingengine);
+        monteCarlo = floating.NPV();
+
+        diff = std::abs(analytical - monteCarlo);
+
+        if (diff > tolerance){
+            REPORT_FAILURE_MC("Floating", type, analytical, monteCarlo, tolerance);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

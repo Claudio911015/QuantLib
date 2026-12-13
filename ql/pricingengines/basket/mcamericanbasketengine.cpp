@@ -11,38 +11,33 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/pricingengines/basket/mcamericanbasketengine.hpp>
-#include <ql/math/functional.hpp>
 #include <ql/methods/montecarlo/lsmbasissystem.hpp>
-#include <ql/functional.hpp>
+#include <ql/pricingengines/basket/mcamericanbasketengine.hpp>
+#include <utility>
 
 namespace QuantLib {
 
     AmericanBasketPathPricer::AmericanBasketPathPricer(
         Size assetNumber,
-        const ext::shared_ptr<Payoff>& payoff,
-        Size polynomOrder,
-        LsmBasisSystem::PolynomType polynomType)
-    : assetNumber_ (assetNumber),
-      payoff_      (payoff),
-      scalingValue_(1.0),
-      v_           (LsmBasisSystem::multiPathBasisSystem(assetNumber_,
-                                                         polynomOrder,
-                                                         polynomType)) {
-        QL_REQUIRE(   polynomType == LsmBasisSystem::Monomial
-                   || polynomType == LsmBasisSystem::Laguerre
-                   || polynomType == LsmBasisSystem::Hermite
-                   || polynomType == LsmBasisSystem::Hyperbolic
-                   || polynomType == LsmBasisSystem::Chebyshev2nd,
-                   "insufficient polynom type");
-        using namespace ext::placeholders;
+        ext::shared_ptr<Payoff> payoff,
+        Size polynomialOrder,
+        LsmBasisSystem::PolynomialType polynomialType)
+    : assetNumber_(assetNumber), payoff_(std::move(payoff)),
+      v_(LsmBasisSystem::multiPathBasisSystem(assetNumber_, polynomialOrder, polynomialType)) {
+        QL_REQUIRE(   polynomialType == LsmBasisSystem::Monomial
+                   || polynomialType == LsmBasisSystem::Laguerre
+                   || polynomialType == LsmBasisSystem::Hermite
+                   || polynomialType == LsmBasisSystem::Hyperbolic
+                   || polynomialType == LsmBasisSystem::Chebyshev2nd,
+                   "insufficient polynomial type");
+
         const ext::shared_ptr<BasketPayoff> basketPayoff
             = ext::dynamic_pointer_cast<BasketPayoff>(payoff_);
         QL_REQUIRE(basketPayoff, "payoff not a basket payoff");
@@ -50,12 +45,11 @@ namespace QuantLib {
         const ext::shared_ptr<StrikedTypePayoff> strikePayoff
             = ext::dynamic_pointer_cast<StrikedTypePayoff>(basketPayoff->basePayoff());
 
-        if (strikePayoff) {
+        if (strikePayoff != nullptr) {
             scalingValue_/=strikePayoff->strike();
         }
 
-        v_.push_back(ext::bind(&AmericanBasketPathPricer::payoff,
-                                 this, _1));
+        v_.emplace_back([&](const Array& state) { return this->payoff(state); });
     }
 
     Array AmericanBasketPathPricer::state(const MultiPath& path,
@@ -84,7 +78,7 @@ namespace QuantLib {
         return this->payoff(this->state(path, t));
     }
 
-    std::vector<ext::function<Real(Array)> >
+    std::vector<std::function<Real(Array)> >
     AmericanBasketPathPricer::basisSystem() const {
         return v_;
     }

@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -58,7 +58,7 @@ namespace QuantLib {
             oneOverTaus_[i] = 1.0/taus[i];
 
         // Compute covariance matrix from pseudoroot
-        const Disposable<Matrix> pT = transpose(pseudo_);
+        Matrix pT = transpose(pseudo_);
         C_ = pseudo_*pT;
 
         // Compute lower and upper extrema for (non reduced) drift calculation
@@ -70,7 +70,7 @@ namespace QuantLib {
 
     void SMMDriftCalculator::compute(const CoterminalSwapCurveState& cs,
                                      std::vector<Real>& drifts) const {
-        #if defined(QL_EXTRA_SAFETY_CHECKS)
+        #ifdef QL_EXTRA_SAFETY_CHECKS
         QL_REQUIRE(drifts.size()==cs.numberOfRates(),
                    "drifts.size() <> numberOfRates");
         #endif
@@ -83,6 +83,11 @@ namespace QuantLib {
         // assuming terminal bond measure
         // eq 5.4-5.7
         const std::vector<Time>& taus=cs.rateTaus();
+        std::vector<Real> annuities(numberOfRates_);
+
+        for (Size j=0; j<numberOfRates_; ++j) {
+            annuities[j] = cs.coterminalSwapAnnuity(numberOfRates_, j);
+        }
         for (Size k=0; k<numberOfFactors_; ++k) {
                 // taken care in the constructor
                 // wkpj1_[k][numberOfRates_-1]= 0.0;
@@ -90,7 +95,7 @@ namespace QuantLib {
             for (Integer j=numberOfRates_-2; j>=static_cast<Integer>(alive_)-1; --j) {
                  // < W(k) | P(j+1)/P(n) > =
                  // = SR(j+1) a(j+1,k) A(j+1) / P(n) + SR(j+1) < W(k) | A(j+1)/P(n) >
-                Real annuity = cs.coterminalSwapAnnuity(numberOfRates_,j+1);
+                Real annuity = annuities[j+1];
                 wkpj_[k][j+1]= SR[j+1] *
                             ( pseudo_[j+1][k] * annuity +  wkaj_[k][j+1] )+
                             pseudo_[j+1][k]*displacements_[j+1]* annuity;
@@ -108,7 +113,7 @@ namespace QuantLib {
             // compute < Wk, PN/pn>
             for (Size j=alive_; j<numberOfRates_; ++j)
             {
-                wkajshifted_[k][j] = -wkaj_[k][j]/cs.coterminalSwapAnnuity(numberOfRates_,j)
+                wkajshifted_[k][j] = -wkaj_[k][j]/annuities[j]
                                     + wkpj_[k][numeraire_]
                                                 *numeraireRatio;
             }

@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -29,7 +29,9 @@
 #include <ql/math/comparison.hpp>
 #include <vector>
 #include <algorithm>
+#include <iterator>
 #include <numeric>
+#include <cmath>
 
 namespace QuantLib {
 
@@ -42,7 +44,7 @@ namespace QuantLib {
       public:
         //! \name Constructors
         //@{
-        TimeGrid() {}
+        TimeGrid() = default;
         //! Regularly spaced time-grid
         TimeGrid(Time end, Size steps);
         //! Time grid with mandatory time points
@@ -59,9 +61,8 @@ namespace QuantLib {
             // (even though I'm not sure that I agree.)
             QL_REQUIRE(mandatoryTimes_.front() >= 0.0,
                        "negative times not allowed");
-            std::vector<Time>::iterator e =
-                std::unique(mandatoryTimes_.begin(),mandatoryTimes_.end(),
-                            static_cast<bool (*)(Real, Real)>(close_enough));
+            auto e = std::unique(mandatoryTimes_.begin(), mandatoryTimes_.end(),
+                                 static_cast<bool (*)(Real, Real)>(close_enough));
             mandatoryTimes_.resize(e - mandatoryTimes_.begin());
 
             if (mandatoryTimes_[0] > 0.0)
@@ -91,9 +92,8 @@ namespace QuantLib {
             // (even though I'm not sure that I agree.)
             QL_REQUIRE(mandatoryTimes_.front() >= 0.0,
                        "negative times not allowed");
-            std::vector<Time>::iterator e =
-                std::unique(mandatoryTimes_.begin(),mandatoryTimes_.end(),
-                            static_cast<bool (*)(Real, Real)>(close_enough));
+            auto e = std::unique(mandatoryTimes_.begin(), mandatoryTimes_.end(),
+                                 static_cast<bool (*)(Real, Real)>(close_enough));
             mandatoryTimes_.resize(e - mandatoryTimes_.begin());
 
             Time last = mandatoryTimes_.back();
@@ -106,26 +106,28 @@ namespace QuantLib {
                 std::adjacent_difference(mandatoryTimes_.begin(),
                                          mandatoryTimes_.end(),
                                          std::back_inserter(diff));
+                QL_REQUIRE(!diff.empty(), "at least two distinct points required in time grid");
+
                 if (diff.front()==0.0)
                     diff.erase(diff.begin());
-                dtMax = *(std::min_element(diff.begin(), diff.end()));
+
+                auto i = std::min_element(diff.begin(), diff.end());
+                QL_REQUIRE(i != diff.end(), "not enough distinct points in time grid");
+                dtMax = *i;
             } else {
                 dtMax = last/steps;
             }
 
             Time periodBegin = 0.0;
             times_.push_back(periodBegin);
-            for (std::vector<Time>::const_iterator t=mandatoryTimes_.begin();
+            for (auto t=mandatoryTimes_.begin();
                                                    t<mandatoryTimes_.end();
                                                    ++t) {
                 Time periodEnd = *t;
                 if (periodEnd != 0.0) {
-                    // the nearest integer
-                    Size nSteps = Size((periodEnd - periodBegin)/dtMax+0.5);
-                    // at least one time step!
-                    nSteps = (nSteps!=0 ? nSteps : 1);
+                    // the nearest integer, at least 1
+                    Size nSteps = std::max(Size(std::lround((periodEnd - periodBegin)/dtMax)), Size(1));
                     Time dt = (periodEnd - periodBegin)/nSteps;
-                    times_.reserve(nSteps);
                     for (Size n=1; n<=nSteps; ++n)
                         times_.push_back(periodBegin + n*dt);
                 }
@@ -136,6 +138,10 @@ namespace QuantLib {
             std::adjacent_difference(times_.begin()+1,times_.end(),
                                      std::back_inserter(dt_));
         }
+        TimeGrid(std::initializer_list<Time> times)
+        : TimeGrid(times.begin(), times.end()) {}
+        TimeGrid(std::initializer_list<Time> times, Size steps)
+        : TimeGrid(times.begin(), times.end(), steps) {}
         //@}
         //! \name Time grid interface
         //@{

@@ -10,14 +10,14 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include "array.hpp"
+#include "toplevelfixture.hpp"
 #include "utilities.hpp"
 #include <ql/math/array.hpp>
 #include <ql/utilities/dataformatters.hpp>
@@ -25,12 +25,16 @@
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
 
+BOOST_FIXTURE_TEST_SUITE(QuantLibTests, TopLevelFixture)
+
+BOOST_AUTO_TEST_SUITE(ArrayTests)
+
 class FSquared {
   public:
     Real operator()(Real x) const { return x*x; }
 };
 
-void ArrayTest::testConstruction() {
+BOOST_AUTO_TEST_CASE(testConstruction) {
 
     BOOST_TEST_MESSAGE("Testing array construction...");
 
@@ -78,7 +82,7 @@ void ArrayTest::testConstruction() {
     }
 
     // copy constructor
-    Array a5(a1);
+    Array a5(a1);  // NOLINT(performance-unnecessary-copy-initialization)
     if (a5.size() != a1.size())
         BOOST_ERROR("copy not of the same size as original"
                     << "\n    original:  " << a1.size()
@@ -97,68 +101,6 @@ void ArrayTest::testConstruction() {
                         << "\n    copy:      " << a6[i]);
     }
 
-    // creation of disposable array
-    Array temp1(size, value);
-    Disposable<Array> temp2(temp1);
-    if (temp2.size() != size || !temp1.empty())
-        BOOST_ERROR("array not correctly moved into disposable array"
-                    << "\n    original size of source: " << size
-                    << "\n    current size of source:  " << temp1.size()
-                    << "\n    current size of target:  " << temp2.size());
-    for (i=0; i<size; i++) {
-        if (temp2[i] != value)
-            BOOST_ERROR(io::ordinal(i+1) << " element of disposable "
-                        "not moved correctly"
-                        << "\n    required:  " << value
-                        << "\n    resulting: " << temp2[i]);
-    }
-
-    // copy constructor from disposable
-    Array a7(temp2);
-    if (a7.size() != size || !temp2.empty())
-        BOOST_ERROR("disposable array not correctly moved into array"
-                    << "\n    original size of source: " << size
-                    << "\n    current size of source:  " << temp2.size()
-                    << "\n    current size of target:  " << a7.size());
-    for (i=0; i<size; i++) {
-        if (a7[i] != value)
-            BOOST_ERROR(io::ordinal(i+1) << " element not moved correctly"
-                        << "\n    required:  " << value
-                        << "\n    resulting: " << a7[i]);
-    }
-
-    // assignment
-    Array a8;
-    a8 = a7;
-    if (a8.size() != a7.size())
-        BOOST_ERROR("copy not of the same size as original"
-                    << "\n    original:  " << a7.size()
-                    << "\n    copy:      " << a8.size());
-    for (i=0; i<a7.size(); i++) {
-        if (a8[i] != a7[i])
-            BOOST_ERROR(io::ordinal(i+1) << " element of copy "
-                        "not with same value as original"
-                        << "\n    original:  " << a7[i]
-                        << "\n    copy:      " << a8[i]);
-    }
-
-    // assignment from disposable
-    Array temp3(size, value);
-    Disposable<Array> temp4(temp3);
-    Array a9;
-    a9 = temp4;
-    if (a9.size() != size || !temp4.empty())
-        BOOST_ERROR("disposable array not correctly moved into array"
-                    << "\n    original size of source: " << size
-                    << "\n    current size of source:  " << temp4.size()
-                    << "\n    current size of target:  " << a9.size());
-    for (i=0; i<size; i++) {
-        if (a9[i] != value)
-            BOOST_ERROR(io::ordinal(i+1) << " element not moved correctly"
-                        << "\n    required:  " << value
-                        << "\n    resulting: " << a9[i]);
-    }
-
     // transform
     Array a10(5);
     for (i=0; i < a10.size(); i++) {
@@ -173,59 +115,102 @@ void ArrayTest::testConstruction() {
                         << calculated);
         }
     }
+
+    // recast initializer list to Real
+    Array a11{1, 2, 3, 4, 5};
+    if (a11.size() != size)
+        BOOST_ERROR("Array not of the required size"
+                    << "\n    required:  " << size
+                    << "\n    resulting: " << a11.size());
+    for (i=0; i<size; ++i) {
+        if (a11[i] != Real(i+1))
+            BOOST_ERROR(io::ordinal(i+1) << " element not with required value"
+                        << "\n    required:  " << Real(i+1)
+                        << "\n    resulting: " << a11[i]);
+    }
+
 }
 
-void ArrayTest::testArrayFunctions() {
+BOOST_AUTO_TEST_CASE(testArrayFunctions) {
 
     BOOST_TEST_MESSAGE("Testing array functions...");
 
-    Array a(5);
-    for (Size i=0; i < a.size(); ++i) {
-        a[i] = std::sin(Real(i))+1.1;
-    }
+    auto get_array = []() {
+        Array a(5);
+        for (Size i=0; i < a.size(); ++i) {
+            a[i] = std::sin(Real(i))+1.1;
+        }
+        return a;
+    };
 
-    const Real exponential = -2.3;
-    const Array p = Pow(a, exponential);
-    const Array e = Exp(a);
-    const Array l = Log(a);
-    const Array s = Sqrt(a);
+    const Array a = get_array();
 
-    const Real tol = 10*QL_EPSILON;
+    constexpr double exponential = -2.3;
+    const Array p_lvalue = Pow(a, exponential);
+    const Array e_lvalue = Exp(a);
+    const Array l_lvalue = Log(a);
+    const Array s_lvalue = Sqrt(a);
+    const Array a_lvalue = Abs(a);
+    const Array p_rvalue = Pow(get_array(), exponential);
+    const Array e_rvalue = Exp(get_array());
+    const Array l_rvalue = Log(get_array());
+    const Array s_rvalue = Sqrt(get_array());
+    const Array a_rvalue = Abs(get_array());
+
+    constexpr double tol = 10*QL_EPSILON;
     for (Size i=0; i < a.size(); ++i) {
-        if (std::fabs(p[i]-std::pow(a[i], exponential)) > tol) {
-            BOOST_FAIL("Array function test Pow failed");
+        if (std::fabs(p_lvalue[i]-std::pow(a[i], exponential)) > tol) {
+            BOOST_FAIL("Array function test Pow failed (lvalue)");
         }
-        if (std::fabs(e[i]-std::exp(a[i])) > tol) {
-            BOOST_FAIL("Array function test Exp failed");
+        if (std::fabs(p_rvalue[i]-std::pow(a[i], exponential)) > tol) {
+            BOOST_FAIL("Array function test Pow failed (lvalue)");
         }
-        if (std::fabs(l[i]-std::log(a[i])) > tol) {
-            BOOST_FAIL("Array function test Log failed");
+        if (std::fabs(e_lvalue[i]-std::exp(a[i])) > tol) {
+            BOOST_FAIL("Array function test Exp failed (lvalue)");
         }
-        if (std::fabs(s[i]-std::sqrt(a[i])) > tol) {
-            BOOST_FAIL("Array function test Sqrt failed");
+        if (std::fabs(e_rvalue[i]-std::exp(a[i])) > tol) {
+            BOOST_FAIL("Array function test Exp failed (rvalue)");
+        }
+        if (std::fabs(l_lvalue[i]-std::log(a[i])) > tol) {
+            BOOST_FAIL("Array function test Log failed (lvalue)");
+        }
+        if (std::fabs(l_rvalue[i]-std::log(a[i])) > tol) {
+            BOOST_FAIL("Array function test Log failed (rvalue)");
+        }
+        if (std::fabs(s_lvalue[i]-std::sqrt(a[i])) > tol) {
+            BOOST_FAIL("Array function test Sqrt failed (lvalue)");
+        }
+        if (std::fabs(s_rvalue[i]-std::sqrt(a[i])) > tol) {
+            BOOST_FAIL("Array function test Sqrt failed (rvalue)");
+        }
+        if (std::fabs(a_lvalue[i]-std::abs(a[i])) > tol) {
+            BOOST_FAIL("Array function test Abs failed (lvalue)");
+        }
+        if (std::fabs(a_rvalue[i]-std::abs(a[i])) > tol) {
+            BOOST_FAIL("Array function test Abs failed (rvalue)");
         }
     }
 }
 
-void ArrayTest::testArrayResize() {
+BOOST_AUTO_TEST_CASE(testArrayResize) {
     BOOST_TEST_MESSAGE("Testing array resize...");
 
     Array a(10,1.0,1.0);
 
     for (Size i=0; i < 10; ++i)
-        BOOST_CHECK_CLOSE(a[i], Real(1+i), 10*QL_EPSILON);
+        QL_CHECK_CLOSE(a[i], Real(1+i), 10*QL_EPSILON);
 
     a.resize(5);
     BOOST_CHECK(a.size() == 5);
 
     for (Size i=0; i < 5; ++i)
-        BOOST_CHECK_CLOSE(a[i], Real(1+i), 10*QL_EPSILON);
+        QL_CHECK_CLOSE(a[i], Real(1+i), 10*QL_EPSILON);
 
     a.resize(15);
     BOOST_CHECK(a.size() == 15);
 
     for (Size i=0; i < 5; ++i)
-        BOOST_CHECK_CLOSE(a[i], Real(1+i), 10*QL_EPSILON);
+        QL_CHECK_CLOSE(a[i], Real(1+i), 10*QL_EPSILON);
 
     const Array::const_iterator iter = a.begin();
     a.resize(a.size());
@@ -236,12 +221,127 @@ void ArrayTest::testArrayResize() {
     BOOST_CHECK(iter == a.begin());
 }
 
+#define QL_CHECK_CLOSE_ARRAY(actual, expected)                      \
+    BOOST_REQUIRE(actual.size() == expected.size());                \
+    for (auto i = 0u; i < actual.size(); i++) {                     \
+        QL_CHECK_CLOSE(actual[i], expected[i], 100 * QL_EPSILON);   \
+    }                                                               \
 
-test_suite* ArrayTest::suite() {
-    test_suite* suite = BOOST_TEST_SUITE("array tests");
-    suite->add(QUANTLIB_TEST_CASE(&ArrayTest::testConstruction));
-    suite->add(QUANTLIB_TEST_CASE(&ArrayTest::testArrayFunctions));
-    suite->add(QUANTLIB_TEST_CASE(&ArrayTest::testArrayResize));
-    return suite;
+BOOST_AUTO_TEST_CASE(testArrayOperators) {
+    BOOST_TEST_MESSAGE("Testing array operators...");
+
+    auto get_array = []() {
+        return Array{1.1, 2.2, 3.3};
+    };
+
+    const auto a = get_array();
+
+    const auto positive = Array{1.1, 2.2, 3.3};
+    const auto lvalue_positive = +a;
+    const auto rvalue_positive = +get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_positive, positive);
+    QL_CHECK_CLOSE_ARRAY(rvalue_positive, positive);
+
+    const auto negative = Array{-1.1, -2.2, -3.3};
+    const auto lvalue_negative = -a;
+    const auto rvalue_negative = -get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_negative, negative);
+    QL_CHECK_CLOSE_ARRAY(rvalue_negative, negative);
+
+    const auto array_sum = Array{2.2, 4.4, 6.6};
+    const auto lvalue_lvalue_sum = a + a;
+    const auto lvalue_rvalue_sum = a + get_array();
+    const auto rvalue_lvalue_sum = get_array() + a;
+    const auto rvalue_rvalue_sum = get_array() + get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_lvalue_sum, array_sum);
+    QL_CHECK_CLOSE_ARRAY(lvalue_rvalue_sum, array_sum);
+    QL_CHECK_CLOSE_ARRAY(rvalue_lvalue_sum, array_sum);
+    QL_CHECK_CLOSE_ARRAY(rvalue_rvalue_sum, array_sum);
+
+    const auto scalar_sum = Array{2.2, 3.3, 4.4};
+    const auto lvalue_real_sum = a + 1.1;
+    const auto rvalue_real_sum = get_array() + 1.1;
+    const auto real_lvalue_sum = 1.1 + a;
+    const auto real_rvalue_sum = 1.1 + get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_real_sum, scalar_sum);
+    QL_CHECK_CLOSE_ARRAY(rvalue_real_sum, scalar_sum);
+    QL_CHECK_CLOSE_ARRAY(real_lvalue_sum, scalar_sum);
+    QL_CHECK_CLOSE_ARRAY(real_rvalue_sum, scalar_sum);
+
+    const auto array_difference = Array{0.0, 0.0, 0.0};
+    const auto lvalue_lvalue_difference = a - a;  // NOLINT(misc-redundant-expression)
+    const auto lvalue_rvalue_difference = a - get_array();
+    const auto rvalue_lvalue_difference = get_array() - a;
+    const auto rvalue_rvalue_difference = get_array() - get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_lvalue_difference, array_difference);
+    QL_CHECK_CLOSE_ARRAY(lvalue_rvalue_difference, array_difference);
+    QL_CHECK_CLOSE_ARRAY(rvalue_lvalue_difference, array_difference);
+    QL_CHECK_CLOSE_ARRAY(rvalue_rvalue_difference, array_difference);
+
+    const auto scalar_difference_1 = Array{0.0, +1.1, +2.2};
+    const auto scalar_difference_2 = Array{0.0, -1.1, -2.2};
+    const auto lvalue_real_difference = a - 1.1;
+    const auto rvalue_real_difference = get_array() - 1.1;
+    const auto real_lvalue_difference = 1.1 - a;
+    const auto real_rvalue_difference = 1.1 - get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_real_difference, scalar_difference_1);
+    QL_CHECK_CLOSE_ARRAY(rvalue_real_difference, scalar_difference_1);
+    QL_CHECK_CLOSE_ARRAY(real_lvalue_difference, scalar_difference_2);
+    QL_CHECK_CLOSE_ARRAY(real_rvalue_difference, scalar_difference_2);
+
+    const auto array_product = Array{1.1 * 1.1, 2.2 * 2.2, 3.3 * 3.3};
+    const auto lvalue_lvalue_product = a * a;
+    const auto lvalue_rvalue_product = a * get_array();
+    const auto rvalue_lvalue_product = get_array() * a;
+    const auto rvalue_rvalue_product = get_array() * get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_lvalue_product, array_product);
+    QL_CHECK_CLOSE_ARRAY(lvalue_rvalue_product, array_product);
+    QL_CHECK_CLOSE_ARRAY(rvalue_lvalue_product, array_product);
+    QL_CHECK_CLOSE_ARRAY(rvalue_rvalue_product, array_product);
+
+    const auto scalar_product = Array{1.1 * 1.1, 2.2 * 1.1, 3.3 * 1.1};
+    const auto lvalue_real_product = a * 1.1;
+    const auto rvalue_real_product = get_array() * 1.1;
+    const auto real_lvalue_product = 1.1 * a;
+    const auto real_rvalue_product = 1.1 * get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_real_product, scalar_product);
+    QL_CHECK_CLOSE_ARRAY(rvalue_real_product, scalar_product);
+    QL_CHECK_CLOSE_ARRAY(real_lvalue_product, scalar_product);
+    QL_CHECK_CLOSE_ARRAY(real_rvalue_product, scalar_product);
+
+    const auto array_quotient = Array{1.0, 1.0, 1.0};
+    const auto lvalue_lvalue_quotient = a / a;  // NOLINT(misc-redundant-expression)
+    const auto lvalue_rvalue_quotient = a / get_array();
+    const auto rvalue_lvalue_quotient = get_array() / a;
+    const auto rvalue_rvalue_quotient = get_array() / get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_lvalue_quotient, array_quotient);
+    QL_CHECK_CLOSE_ARRAY(lvalue_rvalue_quotient, array_quotient);
+    QL_CHECK_CLOSE_ARRAY(rvalue_lvalue_quotient, array_quotient);
+    QL_CHECK_CLOSE_ARRAY(rvalue_rvalue_quotient, array_quotient);
+
+    const auto scalar_quotient_1 = Array{1.1 / 1.1, 2.2 / 1.1, 3.3 / 1.1}; // NOLINT(misc-redundant-expression)
+    const auto scalar_quotient_2 = Array{1.1 / 1.1, 1.1 / 2.2, 1.1 / 3.3}; // NOLINT(misc-redundant-expression)
+    const auto lvalue_real_quotient = a / 1.1;
+    const auto rvalue_real_quotient = get_array() / 1.1;
+    const auto real_lvalue_quotient = 1.1 / a;
+    const auto real_rvalue_quotient = 1.1 / get_array();
+
+    QL_CHECK_CLOSE_ARRAY(lvalue_real_quotient, scalar_quotient_1);
+    QL_CHECK_CLOSE_ARRAY(rvalue_real_quotient, scalar_quotient_1);
+    QL_CHECK_CLOSE_ARRAY(real_lvalue_quotient, scalar_quotient_2);
+    QL_CHECK_CLOSE_ARRAY(real_rvalue_quotient, scalar_quotient_2);
 }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()
 

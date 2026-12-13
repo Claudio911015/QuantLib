@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -137,8 +137,8 @@ namespace QuantLib {
     }
 
     //--------------------------------------------------------------------------
-    Real BinomialProbabilityOfAtLeastNEvents::operator()(vector<Real> p) {
-    //--------------------------------------------------------------------------
+    Real BinomialProbabilityOfAtLeastNEvents::operator()(vector<Real> p) const {
+        //--------------------------------------------------------------------------
         return LossDist::binomialProbabilityOfAtLeastNEvents(n_, p);
     }
 
@@ -250,9 +250,9 @@ namespace QuantLib {
                     QL_REQUIRE (u >= k, "u=" << u << "<k=" << k << " at i=" << i);
 
                     Real dp = p[k] * P;
-                    if (u == k)
+                    if (u == k) {
                         a[k] += P * L;
-                    else {
+                    } else {
                         // no update of a[u] and p[u] if u is beyond grid end
                         if (u < int(nBuckets_)) {
                             // a[u] remains unchanged, if dp = 0

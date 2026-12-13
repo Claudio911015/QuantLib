@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -31,14 +31,19 @@
 #include <ql/processes/stochasticprocessarray.hpp>
 #include <ql/termstructures/yield/impliedtermstructure.hpp>
 #include <ql/timegrid.hpp>
+#include <utility>
 
 namespace QuantLib {
 
-    //! Pricing engine for path dependent basket options using
-    //  Monte Carlo simulation
+    QL_DEPRECATED_DISABLE_WARNING
+
+    /*! \deprecated Use MCEuropeanBasketEngine instead.
+                    Deprecated in version 1.45.
+    */
     template <class RNG = PseudoRandom, class S = Statistics>
-    class MCPathBasketEngine  : public PathMultiAssetOption::engine,
-                                public McSimulation<MultiVariate,RNG,S> {
+    class [[deprecated("Use MCEuropeanBasketEngine instead")]] MCPathBasketEngine
+        : public PathMultiAssetOption::engine,
+          public McSimulation<MultiVariate,RNG,S> {
       public:
         typedef typename McSimulation<MultiVariate,RNG,S>::path_generator_type
                                                           path_generator_type;
@@ -47,7 +52,7 @@ namespace QuantLib {
         typedef typename McSimulation<MultiVariate,RNG,S>::stats_type
                                                                    stats_type;
         // constructor
-        MCPathBasketEngine(const ext::shared_ptr<StochasticProcessArray>&,
+        MCPathBasketEngine(ext::shared_ptr<StochasticProcessArray>,
                            Size timeSteps,
                            Size timeStepsPerYear,
                            bool brownianBridge,
@@ -58,12 +63,12 @@ namespace QuantLib {
                            Size maxSamples,
                            BigNatural seed);
 
-        void calculate() const {
+        void calculate() const override {
             McSimulation<MultiVariate,RNG,S>::calculate(requiredTolerance_,
                                                         requiredSamples_,
                                                         maxSamples_);
             results_.value = this->mcModel_->sampleAccumulator().mean();
-            if (RNG::allowsErrorEstimate)
+            if constexpr (RNG::allowsErrorEstimate)
                 results_.errorEstimate =
                     this->mcModel_->sampleAccumulator().errorEstimate();
         }
@@ -87,13 +92,45 @@ namespace QuantLib {
     };
 
 
-    class EuropeanPathMultiPathPricer : public PathPricer<MultiPath> {
+    /*! \deprecated Use MakeMCEuropeanBasketEngine instead.
+                    Deprecated in version 1.45.
+    */
+    template <class RNG = PseudoRandom, class S = Statistics>
+    class [[deprecated("Use MakeMCEuropeanBasketEngine instead")]] MakeMCPathBasketEngine {
       public:
-        EuropeanPathMultiPathPricer(ext::shared_ptr<PathPayoff> & payoff,
-                                    const std::vector<Size> & timePositions,
-                                    const std::vector<Handle<YieldTermStructure> > & forwardTermStructures,
-                                    const Array & discounts);
-        Real operator()(const MultiPath& multiPath) const;
+        explicit MakeMCPathBasketEngine(ext::shared_ptr<StochasticProcessArray>);
+        // named parameters
+        MakeMCPathBasketEngine& withSteps(Size steps);
+        MakeMCPathBasketEngine& withStepsPerYear(Size steps);
+        MakeMCPathBasketEngine& withBrownianBridge(bool b = true);
+        MakeMCPathBasketEngine& withSamples(Size samples);
+        MakeMCPathBasketEngine& withAbsoluteTolerance(Real tolerance);
+        MakeMCPathBasketEngine& withMaxSamples(Size samples);
+        MakeMCPathBasketEngine& withSeed(BigNatural seed);
+        MakeMCPathBasketEngine& withAntitheticVariate(bool b = true);
+        MakeMCPathBasketEngine& withControlVariate(bool b = true);
+        // conversion to pricing engine
+        operator ext::shared_ptr<PricingEngine>() const;
+      private:
+        ext::shared_ptr<StochasticProcessArray> process_;
+        bool antithetic_ = false, controlVariate_ = false;
+        Size steps_, stepsPerYear_, samples_, maxSamples_;
+        Real tolerance_;
+        bool brownianBridge_ = false;
+        BigNatural seed_ = 0;
+    };
+
+    /*! \deprecated Obsolete.  Don't use.
+                    Deprecated in version 1.45.
+    */
+    class [[deprecated("Obsolete.  Don't use")]] EuropeanPathMultiPathPricer : public PathPricer<MultiPath> {
+      public:
+        EuropeanPathMultiPathPricer(ext::shared_ptr<PathPayoff>& payoff,
+                                    std::vector<Size> timePositions,
+                                    std::vector<Handle<YieldTermStructure> > forwardTermStructures,
+                                    Array discounts);
+        Real operator()(const MultiPath& multiPath) const override;
+
       private:
         ext::shared_ptr<PathPayoff> payoff_;
         std::vector<Size> timePositions_;
@@ -104,23 +141,22 @@ namespace QuantLib {
 
     // template definitions
 
-    template<class RNG, class S>
-    inline MCPathBasketEngine<RNG,S>::MCPathBasketEngine(
-             const ext::shared_ptr<StochasticProcessArray>& process,
-             Size timeSteps,
-             Size timeStepsPerYear,
-             bool brownianBridge,
-             bool antitheticVariate,
-             bool controlVariate,
-             Size requiredSamples,
-             Real requiredTolerance,
-             Size maxSamples,
-             BigNatural seed)
-    : McSimulation<MultiVariate,RNG,S>(antitheticVariate, controlVariate),
-      process_(process), timeSteps_(timeSteps), timeStepsPerYear_(timeStepsPerYear),
+    template <class RNG, class S>
+    inline MCPathBasketEngine<RNG, S>::MCPathBasketEngine(
+        ext::shared_ptr<StochasticProcessArray> process,
+        Size timeSteps,
+        Size timeStepsPerYear,
+        bool brownianBridge,
+        bool antitheticVariate,
+        bool controlVariate,
+        Size requiredSamples,
+        Real requiredTolerance,
+        Size maxSamples,
+        BigNatural seed)
+    : McSimulation<MultiVariate, RNG, S>(antitheticVariate, controlVariate),
+      process_(std::move(process)), timeSteps_(timeSteps), timeStepsPerYear_(timeStepsPerYear),
       requiredSamples_(requiredSamples), maxSamples_(maxSamples),
-      requiredTolerance_(requiredTolerance),
-      brownianBridge_(brownianBridge), seed_(seed) {
+      requiredTolerance_(requiredTolerance), brownianBridge_(brownianBridge), seed_(seed) {
         QL_REQUIRE(timeSteps != Null<Size>() ||
                    timeStepsPerYear != Null<Size>(),
                    "no time steps provided");
@@ -168,7 +204,7 @@ namespace QuantLib {
                 this->process_->time(fixings[i]);
         }
 
-        const Size numberOfTimeSteps = timeSteps_ != Null<Size>() ? timeSteps_ : timeStepsPerYear_ * fixingTimes.back();
+        const Size numberOfTimeSteps = timeSteps_ != Null<Size>() ? timeSteps_ : static_cast<Size>(timeStepsPerYear_ * fixingTimes.back());
 
         return TimeGrid(fixingTimes.begin(), fixingTimes.end(), numberOfTimeSteps);
     }
@@ -217,41 +253,11 @@ namespace QuantLib {
     }
 
 
-    //! Monte Carlo Path Basket engine factory
-    template <class RNG = PseudoRandom, class S = Statistics>
-    class MakeMCPathBasketEngine {
-      public:
-        explicit MakeMCPathBasketEngine(
-                            const ext::shared_ptr<StochasticProcessArray>&);
-        // named parameters
-        MakeMCPathBasketEngine& withSteps(Size steps);
-        MakeMCPathBasketEngine& withStepsPerYear(Size steps);
-        MakeMCPathBasketEngine& withBrownianBridge(bool b = true);
-        MakeMCPathBasketEngine& withSamples(Size samples);
-        MakeMCPathBasketEngine& withAbsoluteTolerance(Real tolerance);
-        MakeMCPathBasketEngine& withMaxSamples(Size samples);
-        MakeMCPathBasketEngine& withSeed(BigNatural seed);
-        MakeMCPathBasketEngine& withAntitheticVariate(bool b = true);
-        MakeMCPathBasketEngine& withControlVariate(bool b = true);
-        // conversion to pricing engine
-        operator ext::shared_ptr<PricingEngine>() const;
-      private:
-        ext::shared_ptr<StochasticProcessArray> process_;
-        bool antithetic_, controlVariate_;
-        Size steps_, stepsPerYear_, samples_, maxSamples_;
-        Real tolerance_;
-        bool brownianBridge_;
-        BigNatural seed_;
-    };
-
     template <class RNG, class S>
-    inline MakeMCPathBasketEngine<RNG,S>::MakeMCPathBasketEngine(
-        const ext::shared_ptr<StochasticProcessArray>& process)
-    : process_(process),
-      antithetic_(false), controlVariate_(false),
-      steps_(Null<Size>()), stepsPerYear_(Null<Size>()),
-      samples_(Null<Size>()), maxSamples_(Null<Size>()),
-      tolerance_(Null<Real>()), brownianBridge_(false), seed_(0) {}
+    inline MakeMCPathBasketEngine<RNG, S>::MakeMCPathBasketEngine(
+        ext::shared_ptr<StochasticProcessArray> process)
+    : process_(std::move(process)), steps_(Null<Size>()), stepsPerYear_(Null<Size>()),
+      samples_(Null<Size>()), maxSamples_(Null<Size>()), tolerance_(Null<Real>()) {}
 
     template <class RNG, class S>
     inline MakeMCPathBasketEngine<RNG,S>&
@@ -339,6 +345,8 @@ namespace QuantLib {
                                       maxSamples_,
                                       seed_));
     }
+
+    QL_DEPRECATED_ENABLE_WARNING
 
 }
 

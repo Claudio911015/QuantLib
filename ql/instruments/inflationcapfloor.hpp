@@ -10,16 +10,16 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
  */
 
-/*! \file capfloor.hpp
- \brief inflation cap and floor class, just year-on-year variety for now
- */
+/*! \file inflationcapfloor.hpp
+    \brief inflation cap and floor class, just year-on-year variety for now
+*/
 
 #ifndef quantlib_instruments_inflationcapfloor_hpp
 #define quantlib_instruments_inflationcapfloor_hpp
@@ -58,16 +58,14 @@ namespace QuantLib {
         class arguments;
         class engine;
         YoYInflationCapFloor(Type type,
-                 const Leg& yoyLeg,
-                 const std::vector<Rate>& capRates,
-                 const std::vector<Rate>& floorRates);
-        YoYInflationCapFloor(Type type,
-                 const Leg& yoyLeg,
-                 const std::vector<Rate>& strikes);
+                             Leg yoyLeg,
+                             std::vector<Rate> capRates,
+                             std::vector<Rate> floorRates);
+        YoYInflationCapFloor(Type type, Leg yoyLeg, const std::vector<Rate>& strikes);
         //! \name Instrument interface
         //@{
-        bool isExpired() const;
-        void setupArguments(PricingEngine::arguments*) const;
+        bool isExpired() const override;
+        void setupArguments(PricingEngine::arguments*) const override;
         //@}
         //! \name Inspectors
         //@{
@@ -80,7 +78,7 @@ namespace QuantLib {
         Date maturityDate() const;
         ext::shared_ptr<YoYInflationCoupon> lastYoYInflationCoupon() const;
         //! Returns the n-th optionlet as a cap/floor with only one cash flow.
-        ext::shared_ptr<YoYInflationCapFloor> optionlet(const Size n) const;
+        ext::shared_ptr<YoYInflationCapFloor> optionlet(Size n) const;
         //@}
         virtual Rate atmRate(const YieldTermStructure& discountCurve) const;
         //! implied term volatility
@@ -135,8 +133,8 @@ namespace QuantLib {
     class YoYInflationCapFloor::arguments
         : public virtual PricingEngine::arguments {
       public:
-        arguments() : type(YoYInflationCapFloor::Type(-1)) {}
-        YoYInflationCapFloor::Type type;
+        arguments()  = default;
+        YoYInflationCapFloor::Type type = YoYInflationCapFloor::Type(-1);
         ext::shared_ptr<YoYInflationIndex> index;
         Period observationLag;
         std::vector<Date> startDates;
@@ -148,7 +146,7 @@ namespace QuantLib {
         std::vector<Real> gearings;
         std::vector<Real> spreads;
         std::vector<Real> nominals;
-        void validate() const;
+        void validate() const override;
     };
 
     //! base class for cap/floor engines

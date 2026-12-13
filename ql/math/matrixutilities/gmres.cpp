@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license0/0 iee along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -25,22 +25,19 @@
 #include <ql/math/functional.hpp>
 #include <ql/math/matrixutilities/gmres.hpp>
 #include <ql/math/matrixutilities/qrdecomposition.hpp>
-
 #include <numeric>
+#include <utility>
 
 namespace QuantLib {
 
-    GMRES::GMRES(const GMRES::MatrixMult& A,
-                 Size maxIter, Real relTol,
-                 const GMRES::MatrixMult& preConditioner)
-    : A_(A), M_(preConditioner),
-      maxIter_(maxIter), relTol_(relTol) {
+    GMRES::GMRES(GMRES::MatrixMult A, Size maxIter, Real relTol, GMRES::MatrixMult preConditioner)
+    : A_(std::move(A)), M_(std::move(preConditioner)), maxIter_(maxIter), relTol_(relTol) {
 
-        QL_REQUIRE(maxIter_ > 0, "maxIter must be greater then zero");
+        QL_REQUIRE(maxIter_ > 0, "maxIter must be greater than zero");
     }
 
     GMRESResult GMRES::solve(const Array& b, const Array& x0) const {
-        const GMRESResult result = solveImpl(b, x0);
+        GMRESResult result = solveImpl(b, x0);
 
         QL_REQUIRE(result.errors.back() < relTol_, "could not converge");
 
@@ -89,10 +86,11 @@ namespace QuantLib {
         z[0] = g;
 
         std::list<Real> errors(1, g/bn);
+        Size k = 0;
 
         for (Size j=0; j < maxIter_ && errors.back() >= relTol_; ++j) {
-            h.push_back(Array(maxIter_, 0.0));
-            Array w = A_((M_)? M_(v[j]) : v[j]);
+            h.emplace_back(maxIter_, 0.0);
+            Array w = A_(!M_ ? v[j] : M_(v[j]));
 
             for (Size i=0; i <= j; ++i) {
                 h[i][j] = DotProduct(w, v[i]);
@@ -100,11 +98,10 @@ namespace QuantLib {
             }
 
             h[j+1][j] = Norm2(w);
+            const bool breakdown = h[j+1][j] < QL_EPSILON*QL_EPSILON;
 
-            if (h[j+1][j] < QL_EPSILON*QL_EPSILON)
-                break;
-
-            v.push_back(w / h[j+1][j]);
+            if (!breakdown)
+                v.push_back(w / h[j+1][j]);
 
             for (Size i=0; i < j; ++i) {
                 const Real h0 = c[i]*h[i][j] + s[i]*h[i+1][j];
@@ -114,8 +111,8 @@ namespace QuantLib {
                 h[i+1][j] = h1;
             }
 
-            const Real nu = std::sqrt(  square<Real>()(h[j][j])
-                                      + square<Real>()(h[j+1][j]));
+            const Real nu = std::sqrt(squared(h[j][j]) + squared(h[j+1][j]));
+            QL_REQUIRE(nu != 0.0, "GMRES breakdown: singular Krylov system");
 
             c[j] = h[j][j]/nu;
             s[j] = h[j+1][j]/nu;
@@ -125,24 +122,23 @@ namespace QuantLib {
 
             z[j+1] = -s[j]*z[j];
             z[j] = c[j] * z[j];
-
             errors.push_back(std::fabs(z[j+1]/bn));
+            ++k;
+            if (breakdown)
+                break;
         }
 
-        const Size k = v.size()-1;
-
         Array y(k, 0.0);
-        y[k-1]=z[k-1]/h[k-1][k-1];
-
-        for (Integer i=k-2; i >= 0; --i) {
-            y[i] = (z[i] - std::inner_product(
-                 h[i].begin()+i+1, h[i].begin()+k, y.begin()+i+1, 0.0))/h[i][i];
+        for (Size i=k; i>0; --i) {
+            const Size row = i-1;
+            y[row] = (z[row] - std::inner_product(
+                h[row].begin()+i, h[row].begin()+k, y.begin()+i, Real(0.0)))/h[row][row];
         }
 
         Array xm = std::inner_product(
-            v.begin(), v.begin()+k, y.begin(), Array(x.size(), 0.0));
+            v.begin(), v.begin()+k, y.begin(), Array(x.size(), Real(0.0)));
 
-        xm = x + ((M_)? M_(xm) : xm);
+        xm = x + (!M_ ? xm : M_(xm));
 
         GMRESResult result = { errors, xm };
         return result;

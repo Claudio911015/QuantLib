@@ -10,7 +10,7 @@
  under the terms of the QuantLib liense.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -72,9 +72,9 @@ namespace QuantLib {
             const bool extrapolatePayoff = true,
             const bool flatPayoffExtrapolation = false,
             const Handle<Quote> &oas =
-                Handle<Quote>(), // continously compounded w.r.t. yts daycounter
+                {}, // continuously compounded w.r.t. yts daycounter
             const Handle<YieldTermStructure> &discountCurve =
-                Handle<YieldTermStructure>(),
+                {},
             const bool includeTodaysExercise = false,
             const Probabilities probabilities = None)
             : BasketGeneratingEngine(model, oas, discountCurve),
@@ -100,9 +100,9 @@ namespace QuantLib {
             const bool extrapolatePayoff = true,
             const bool flatPayoffExtrapolation = false,
             const Handle<Quote> &oas =
-                Handle<Quote>(), // continously compounded w.r.t. yts daycounter
+                {}, // continuously compounded w.r.t. yts daycounter
             const Handle<YieldTermStructure> &discountCurve =
-                Handle<YieldTermStructure>(),
+                {},
             const bool includeTodaysExercise = false,
             const Probabilities probabilities = None)
             : BasketGeneratingEngine(model, oas, discountCurve),
@@ -122,18 +122,18 @@ namespace QuantLib {
                 registerWith(oas_);
         }
 
-        void calculate() const;
+        void calculate() const override;
 
-        Handle<YieldTermStructure> discountingCurve() const {
+        const Handle<YieldTermStructure>& discountingCurve() const {
             return discountCurve_.empty() ? model_->termStructure()
                                           : discountCurve_;
         }
 
       protected:
-        Real underlyingNpv(const Date &expiry, const Real y) const;
-        VanillaSwap::Type underlyingType() const;
-        const Date underlyingLastDate() const;
-        const Disposable<Array> initialGuess(const Date &expiry) const;
+        Real underlyingNpv(const Date& expiry, Real y) const override;
+        Swap::Type underlyingType() const override;
+        const Date underlyingLastDate() const override;
+        const Array initialGuess(const Date& expiry) const override;
 
       private:
         const int integrationPoints_;
@@ -144,10 +144,10 @@ namespace QuantLib {
         const bool includeTodaysExercise_;
         const Probabilities probabilities_;
 
-        const std::pair<Real, Real>
-        npvs(const Date &expiry, const Real y,
-             const bool includeExerciseOnxpiry,
-             const bool considerProbabilities=false) const;
+        std::pair<Real, Real> npvs(const Date& expiry,
+                                   Real y,
+                                   bool includeExerciseOnxpiry,
+                                   bool considerProbabilities = false) const;
 
         mutable ext::shared_ptr<RebatedExercise> rebatedExercise_;
     };

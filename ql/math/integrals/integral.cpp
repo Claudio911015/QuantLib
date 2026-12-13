@@ -1,7 +1,7 @@
 /* -*- mode: c++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
 
 /*
- Copyright (C) 2007 François du Vignaud
+ Copyright (C) 2007 FranÃ§ois du Vignaud
 
  This file is part of QuantLib, a free-software/open-source library
  for financial quantitative analysts and developers - http://quantlib.org/
@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -18,13 +18,14 @@
 */
 
 #include <ql/math/integrals/integral.hpp>
+#include <ql/utilities/null.hpp>
 #include <ql/errors.hpp>
 
 namespace QuantLib {
 
     Integrator::Integrator(Real absoluteAccuracy,
                           Size maxEvaluations)
-    : absoluteAccuracy_(absoluteAccuracy),
+    : absoluteAccuracy_(absoluteAccuracy), absoluteError_(Null<Real>()),
       maxEvaluations_(maxEvaluations) {
         QL_REQUIRE(absoluteAccuracy > QL_EPSILON,
                    std::scientific << "required tolerance (" <<
@@ -73,12 +74,16 @@ namespace QuantLib {
             && absoluteError_ <= absoluteAccuracy_;
     }
 
-    Real Integrator::operator()(const ext::function<Real (Real)>& f,
+    Real Integrator::operator()(const std::function<Real (Real)>& f,
                                 Real a,
                                 Real b) const {
         evaluations_ = 0;
-        if (a == b)
+        // no estimate, unless the integrator provides one
+        absoluteError_ = Null<Real>();
+        if (a == b) {
+            absoluteError_ = 0.0;
             return 0.0;
+        }
         if (b > a)
             return integrate(f, a, b);
         else

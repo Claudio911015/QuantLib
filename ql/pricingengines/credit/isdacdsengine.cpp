@@ -11,37 +11,39 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/pricingengines/credit/isdacdsengine.hpp>
-#include <ql/instruments/claim.hpp>
 #include <ql/cashflows/fixedratecoupon.hpp>
-#include <ql/termstructures/yield/piecewiseyieldcurve.hpp>
-#include <ql/termstructures/yield/flatforward.hpp>
-#include <ql/termstructures/credit/piecewisedefaultcurve.hpp>
-#include <ql/termstructures/credit/flathazardrate.hpp>
+#include <ql/instruments/claim.hpp>
 #include <ql/math/interpolations/forwardflatinterpolation.hpp>
+#include <ql/pricingengines/credit/isdacdsengine.hpp>
+#include <ql/termstructures/credit/flathazardrate.hpp>
+#include <ql/termstructures/credit/piecewisedefaultcurve.hpp>
+#include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/termstructures/yield/piecewiseyieldcurve.hpp>
 #include <ql/time/calendars/weekendsonly.hpp>
 #include <ql/time/daycounters/actual360.hpp>
+#include <ql/optional.hpp>
+#include <utility>
 
 namespace QuantLib {
 
-    IsdaCdsEngine::IsdaCdsEngine(
-        const Handle<DefaultProbabilityTermStructure> &probability,
-        Real recoveryRate, const Handle<YieldTermStructure> &discountCurve,
-        boost::optional<bool> includeSettlementDateFlows,
-        const NumericalFix numericalFix, const AccrualBias accrualBias,
-        const ForwardsInCouponPeriod forwardsInCouponPeriod)
-        : probability_(probability), recoveryRate_(recoveryRate),
-          discountCurve_(discountCurve),
-          includeSettlementDateFlows_(includeSettlementDateFlows),
-          numericalFix_(numericalFix), accrualBias_(accrualBias),
-          forwardsInCouponPeriod_(forwardsInCouponPeriod) {
+    IsdaCdsEngine::IsdaCdsEngine(Handle<DefaultProbabilityTermStructure> probability,
+                                 Real recoveryRate,
+                                 Handle<YieldTermStructure> discountCurve,
+                                 const std::optional<bool>& includeSettlementDateFlows,
+                                 const NumericalFix numericalFix,
+                                 const AccrualBias accrualBias,
+                                 const ForwardsInCouponPeriod forwardsInCouponPeriod)
+    : probability_(std::move(probability)), recoveryRate_(recoveryRate),
+      discountCurve_(std::move(discountCurve)),
+      includeSettlementDateFlows_(includeSettlementDateFlows), numericalFix_(numericalFix),
+      accrualBias_(accrualBias), forwardsInCouponPeriod_(forwardsInCouponPeriod) {
 
         registerWith(probability_);
         registerWith(discountCurve_);
@@ -92,8 +94,7 @@ namespace QuantLib {
                    "ISDA engine not compatible with non accrual paying CDS");
         QL_REQUIRE(arguments_.paysAtDefaultTime,
                    "ISDA engine not compatible with end period payment");
-        QL_REQUIRE(ext::dynamic_pointer_cast<FaceValueClaim>(
-                       arguments_.claim) != NULL,
+        QL_REQUIRE(ext::dynamic_pointer_cast<FaceValueClaim>(arguments_.claim) != nullptr,
                    "ISDA engine not compatible with non face value claim");
 
         Date maturity = arguments_.maturity;
@@ -102,6 +103,12 @@ namespace QuantLib {
 
         // collect nodes from both curves and sort them
         std::vector<Date> yDates, cDates;
+
+        // the calls to dates() below might not trigger bootstrap (because
+        // they will call the InterpolatedCurve methods, not the ones from
+        // PiecewiseYieldCurve or PiecewiseDefaultCurve) so we force it here
+        discountCurve_->discount(0.0);
+        probability_->defaultProbability(0.0);
 
         if(ext::shared_ptr<InterpolatedDiscountCurve<LogLinear> > castY1 =
             ext::dynamic_pointer_cast<
@@ -156,7 +163,7 @@ namespace QuantLib {
         Real P0 = discountCurve_->discount(d0);
         Real Q0 = probability_->survivalProbability(d0);
         Date d1;
-        std::vector<Date>::const_iterator it =
+        auto it =
             std::upper_bound(nodes.begin(), nodes.end(), effectiveProtectionStart);
 
         for(;it != nodes.end(); ++it) {
@@ -187,16 +194,15 @@ namespace QuantLib {
             Q0 = Q1;
         }
         protectionNpv *= arguments_.claim->amount(
-            Null<Date>(), arguments_.notional, recoveryRate_);
+            Date(), arguments_.notional, recoveryRate_);
 
         results_.defaultLegNPV = protectionNpv;
 
         // premium leg pricing (npv is always positive at this stage)
 
         Real premiumNpv = 0.0, defaultAccrualNpv = 0.0;
-        for (Size i = 0; i < arguments_.leg.size(); ++i) {
-            ext::shared_ptr<FixedRateCoupon> coupon =
-                ext::dynamic_pointer_cast<FixedRateCoupon>(arguments_.leg[i]);
+        for (auto& i : arguments_.leg) {
+            ext::shared_ptr<FixedRateCoupon> coupon = ext::dynamic_pointer_cast<FixedRateCoupon>(i);
 
             QL_REQUIRE(coupon->dayCounter() == dc ||
                            coupon->dayCounter() == dc1 ||
@@ -205,8 +211,7 @@ namespace QuantLib {
                            << "or Act/360 (" << coupon->dayCounter() << ")");
 
             // premium coupons
-            if (!arguments_.leg[i]->hasOccurred(effectiveProtectionStart,
-                                                includeSettlementDateFlows_)) {
+            if (!i->hasOccurred(effectiveProtectionStart, includeSettlementDateFlows_)) {
                 premiumNpv +=
                     coupon->amount() *
                     discountCurve_->discount(coupon->date()) *
@@ -227,16 +232,16 @@ namespace QuantLib {
                 localNodes.push_back(start);
                 //add intermediary nodes, if any
                 if (forwardsInCouponPeriod_ == Piecewise) {
-                    std::vector<Date>::const_iterator it0 =
+                    auto it0 =
                         std::upper_bound(nodes.begin(), nodes.end(), start);
-                    std::vector<Date>::const_iterator it1 =
+                    auto it1 =
                         std::lower_bound(nodes.begin(), nodes.end(), end);
                     localNodes.insert(localNodes.end(), it0, it1);
                 }
                 localNodes.push_back(end);
 
                 Real defaultAccrThisNode = 0.;
-                std::vector<Date>::const_iterator node = localNodes.begin();
+                auto node = localNodes.begin();
                 Real t0 = discountCurve_->timeFromReference(*node);
                 Real P0 = discountCurve_->discount(*node);
                 Real Q0 = probability_->survivalProbability(*node);
@@ -295,23 +300,27 @@ namespace QuantLib {
         }
 
         results_.accrualRebateNPV = 0.;
-        if (arguments_.accrualRebate &&
-            arguments_.accrualRebate->amount() != 0. &&
-            !arguments_.accrualRebate->hasOccurred(
-                evalDate, includeSettlementDateFlows_)) {
+        // NOLINTNEXTLINE(readability-implicit-bool-conversion)
+        if (arguments_.accrualRebate && arguments_.accrualRebate->amount() != 0. &&
+            !arguments_.accrualRebate->hasOccurred(evalDate, includeSettlementDateFlows_)) {
             results_.accrualRebateNPV =
                 discountCurve_->discount(arguments_.accrualRebate->date()) *
                 arguments_.accrualRebate->amount();
         }
 
-        Real upfrontSign = Protection::Seller ? 1.0 : -1.0;
-
-        if (arguments_.side == Protection::Seller) {
+        Real upfrontSign = 1.0;
+        switch (arguments_.side) {
+          case Protection::Seller:
             results_.defaultLegNPV *= -1.0;
             results_.accrualRebateNPV *= -1.0;
-        } else {
+            break;
+          case Protection::Buyer:
             results_.couponLegNPV *= -1.0;
-            results_.upfrontNPV *= -1.0;
+            results_.upfrontNPV   *= -1.0;
+            upfrontSign = -1.0;
+            break;
+          default:
+            QL_FAIL("unknown protection side");
         }
 
         results_.value = results_.defaultLegNPV + results_.couponLegNPV +
@@ -346,6 +355,7 @@ namespace QuantLib {
             results_.couponLegBPS = Null<Rate>();
         }
 
+        // NOLINTNEXTLINE(readability-implicit-bool-conversion)
         if (arguments_.upfront && *arguments_.upfront != 0.0) {
             results_.upfrontBPS =
                 results_.upfrontNPV * basisPoint / (*arguments_.upfront);

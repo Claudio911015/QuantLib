@@ -12,19 +12,21 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
+#include <ql/exercise.hpp>
+#include <ql/math/distributions/bivariatenormaldistribution.hpp>
+#include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/pricingengines/basket/stulzengine.hpp>
 #include <ql/pricingengines/blackcalculator.hpp>
 #include <ql/pricingengines/blackformula.hpp>
-#include <ql/math/distributions/bivariatenormaldistribution.hpp>
-#include <ql/math/distributions/normaldistribution.hpp>
-#include <ql/exercise.hpp>
+#include <algorithm>
+#include <utility>
 
 namespace QuantLib {
 
@@ -40,21 +42,34 @@ namespace QuantLib {
             Real stdDev1 = std::sqrt(variance1);
             Real stdDev2 = std::sqrt(variance2);
 
-            Real variance = variance1 + variance2 - 2*rho*stdDev1*stdDev2;
+            // with perfect correlation and equal volatilities, rounding can
+            // make the variance of the ratio slightly negative
+            Real variance =
+                std::max(Real(0.0), variance1 + variance2 - 2*rho*stdDev1*stdDev2);
             Real stdDev = std::sqrt(variance);
 
-            Real modRho1 = (rho * stdDev2 - stdDev1) / stdDev;
-            Real modRho2 = (rho * stdDev1 - stdDev2) / stdDev;
+            if (variance < QL_EPSILON) {
+                // the ratio of the two assets is deterministic, so the
+                // minimum is the asset with the lower forward
+                return blackFormula(Option::Call, strike,
+                                    std::min(forward1, forward2), stdDev1)
+                    * riskFreeDiscount;
+            }
+
+            // with perfect correlation, rounding can push the modified
+            // correlations slightly outside [-1, 1]
+            Real modRho1 = std::clamp<Real>((rho * stdDev2 - stdDev1) / stdDev, -1.0, 1.0);
+            Real modRho2 = std::clamp<Real>((rho * stdDev1 - stdDev2) / stdDev, -1.0, 1.0);
 
             Real D1 = (std::log(forward1/forward2) + 0.5*variance) / stdDev;
 
             Real alfa, beta, gamma;
             if (strike != 0.0) {
-                BivariateCumulativeNormalDistribution bivCNorm =
+                auto bivCNorm =
                     BivariateCumulativeNormalDistribution(rho);
-                BivariateCumulativeNormalDistribution bivCNormMod2 =
+                auto bivCNormMod2 =
                     BivariateCumulativeNormalDistribution(modRho2);
-                BivariateCumulativeNormalDistribution bivCNormMod1 =
+                auto bivCNormMod1 =
                     BivariateCumulativeNormalDistribution(modRho1);
 
                 Real D1_1 =
@@ -83,8 +98,7 @@ namespace QuantLib {
                                        Real variance1, Real variance2,
                                        Real rho) {
 
-            ext::shared_ptr<StrikedTypePayoff> payoff(new
-                PlainVanillaPayoff(Option::Call, strike));
+            auto payoff = ext::make_shared<PlainVanillaPayoff>(Option::Call, strike);
 
             Real black1 = blackFormula(payoff->optionType(), payoff->strike(),
                 forward1, std::sqrt(variance1)) * riskFreeDiscount;
@@ -99,11 +113,10 @@ namespace QuantLib {
         }
     }
 
-    StulzEngine::StulzEngine(
-            const ext::shared_ptr<GeneralizedBlackScholesProcess>& process1,
-            const ext::shared_ptr<GeneralizedBlackScholesProcess>& process2,
-            Real correlation)
-    : process1_(process1), process2_(process2), rho_(correlation) {
+    StulzEngine::StulzEngine(ext::shared_ptr<GeneralizedBlackScholesProcess> process1,
+                             ext::shared_ptr<GeneralizedBlackScholesProcess> process2,
+                             Real correlation)
+    : process1_(std::move(process1)), process2_(std::move(process2)), rho_(correlation) {
         registerWith(process1_);
         registerWith(process2_);
     }
@@ -152,7 +165,7 @@ namespace QuantLib {
         Real forward2 = process2_->stateVariable()->value() *
             dividendDiscount2 / riskFreeDiscount;
 
-        if (max_basket) {
+        if (max_basket != nullptr) {
             switch (payoff->optionType()) {
               // euro call on a two asset max basket
               case Option::Call:
@@ -176,7 +189,7 @@ namespace QuantLib {
               default:
                 QL_FAIL("unknown option type");
             }
-        } else if (min_basket) {
+        } else if (min_basket != nullptr) {
             switch (payoff->optionType()) {
               // euro call on a two asset min basket
               case Option::Call:
@@ -205,4 +218,3 @@ namespace QuantLib {
     }
 
 }
-

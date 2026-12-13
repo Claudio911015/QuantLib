@@ -11,7 +11,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -42,16 +42,17 @@ namespace QuantLib {
                   model cannot provide one itself.
         */
         //@{
-        TreeVanillaSwapEngine(const ext::shared_ptr<ShortRateModel>&,
-                              Size timeSteps,
-                              const Handle<YieldTermStructure>& termStructure =
-                                                 Handle<YieldTermStructure>());
-        TreeVanillaSwapEngine(const ext::shared_ptr<ShortRateModel>&,
-                              const TimeGrid& timeGrid,
-                              const Handle<YieldTermStructure>& termStructure =
-                                                 Handle<YieldTermStructure>());
+        TreeVanillaSwapEngine(
+            const ext::shared_ptr<ShortRateModel>&,
+            Size timeSteps,
+            Handle<YieldTermStructure> termStructure = {});
+        TreeVanillaSwapEngine(
+            const ext::shared_ptr<ShortRateModel>&,
+            const TimeGrid& timeGrid,
+            Handle<YieldTermStructure> termStructure = {});
         //@}
-        void calculate() const;
+        void calculate() const override;
+
       private:
         Handle<YieldTermStructure> termStructure_;
     };

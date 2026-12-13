@@ -11,36 +11,40 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  FOR A PARTICULAR PURPOSE.  See the license for more details.
 */
 
-#include <ql/experimental/callablebonds/callablebond.hpp>
-#include <ql/experimental/callablebonds/blackcallablebondengine.hpp>
 #include <ql/cashflows/cashflowvectors.hpp>
-#include <ql/termstructures/yield/zerospreadedtermstructure.hpp>
+#include <ql/experimental/callablebonds/blackcallablebondengine.hpp>
+#include <ql/experimental/callablebonds/callablebond.hpp>
+#include <ql/math/functional.hpp>
 #include <ql/math/solvers1d/brent.hpp>
+#include <ql/termstructures/yield/zerospreadedtermstructure.hpp>
+#include <utility>
 
 namespace QuantLib {
 
     CallableBond::CallableBond(Natural settlementDays,
-                               const Schedule& schedule,
-                               const DayCounter& paymentDayCounter,
+                               const Date& maturityDate,
+                               const Calendar& calendar,
+                               DayCounter paymentDayCounter,
+                               Real faceAmount,
                                const Date& issueDate,
-                               const CallabilitySchedule& putCallSchedule)
-    : Bond(settlementDays, schedule.calendar(), issueDate),
-      paymentDayCounter_(paymentDayCounter), putCallSchedule_(putCallSchedule) {
+                               CallabilitySchedule putCallSchedule)
+    : Bond(settlementDays, calendar, issueDate),
+      paymentDayCounter_(std::move(paymentDayCounter)),
+      putCallSchedule_(std::move(putCallSchedule)), faceAmount_(faceAmount) {
 
-        maturityDate_ = schedule.dates().back();
+        maturityDate_ = maturityDate;
 
         if (!putCallSchedule_.empty()) {
             Date finalOptionDate = Date::minDate();
-            for (Size i=0; i<putCallSchedule_.size();++i) {
-                finalOptionDate=std::max(finalOptionDate,
-                                         putCallSchedule_[i]->date());
+            for (auto& i : putCallSchedule_) {
+                finalOptionDate = std::max(finalOptionDate, i->date());
             }
             QL_REQUIRE(finalOptionDate <= maturityDate_ ,
                        "Bond cannot mature before last call/put date");
@@ -62,56 +66,86 @@ namespace QuantLib {
 
         QL_REQUIRE(callabilityDates.size() == callabilityPrices.size(),
                    "different number of callability dates and prices");
+        QL_REQUIRE(callabilityDates.size() == callabilityTypes.size(),
+                   "different number of callability dates and types");
         QL_REQUIRE(couponDates.size() == couponAmounts.size(),
                    "different number of coupon dates and amounts");
     }
 
 
+    class CallableBond::ImpliedVolHelper {
+      public:
+        ImpliedVolHelper(const CallableBond& bond,
+                         const Handle<YieldTermStructure>& discountCurve,
+                         Real targetValue,
+                         bool matchNPV);
+        Real operator()(Volatility x) const;
+      private:
+        ext::shared_ptr<PricingEngine> engine_;
+        Real targetValue_;
+        bool matchNPV_;
+        ext::shared_ptr<SimpleQuote> vol_;
+        const CallableBond::results* results_;
+    };
+
     CallableBond::ImpliedVolHelper::ImpliedVolHelper(
                               const CallableBond& bond,
-                              Real targetValue)
-    : targetValue_(targetValue) {
+                              const Handle<YieldTermStructure>& discountCurve,
+                              Real targetValue,
+                              bool matchNPV)
+    : targetValue_(targetValue), matchNPV_(matchNPV) {
 
         vol_ = ext::make_shared<SimpleQuote>(0.0);
-        bond.blackVolQuote_.linkTo(vol_);
+        engine_ = ext::make_shared<BlackCallableFixedRateBondEngine>(Handle<Quote>(vol_),
+                                                                     discountCurve);
 
-        QL_REQUIRE(bond.blackEngine_,
-                   "Must set blackEngine_ to use impliedVolatility");
-
-        engine_ = bond.blackEngine_;
         bond.setupArguments(engine_->getArguments());
         results_ =
-            dynamic_cast<const Instrument::results*>(engine_->getResults());
+            dynamic_cast<const CallableBond::results*>(engine_->getResults());
     }
-
 
     Real CallableBond::ImpliedVolHelper::operator()(Volatility x) const {
         vol_->setValue(x);
         engine_->calculate(); // get the Black NPV based on vol x
-        return results_->value-targetValue_;
+        Real value = matchNPV_ ? results_->value : results_->settlementValue;
+        return value - targetValue_;
     }
 
+
     Volatility CallableBond::impliedVolatility(
-                              Real targetValue,
+                              const Bond::Price& targetPrice,
                               const Handle<YieldTermStructure>& discountCurve,
                               Real accuracy,
                               Size maxEvaluations,
                               Volatility minVol,
                               Volatility maxVol) const {
-        calculate();
         QL_REQUIRE(!isExpired(), "instrument expired");
-        Volatility guess = 0.5*(minVol + maxVol);
-        blackDiscountCurve_.linkTo(*discountCurve, false);
-        ImpliedVolHelper f(*this,targetValue);
+
+        Real dirtyTargetPrice;
+        switch (targetPrice.type()) {
+          case Bond::Price::Dirty:
+            dirtyTargetPrice = targetPrice.amount();
+            break;
+          case Bond::Price::Clean:
+            dirtyTargetPrice = targetPrice.amount() + accruedAmount();
+            break;
+          default:
+            QL_FAIL("unknown price type");
+        }
+
+        Real targetValue = dirtyTargetPrice * faceAmount_ / 100.0;
+        Volatility guess = 0.5 * (minVol + maxVol);
+        ImpliedVolHelper f(*this, discountCurve, targetValue, false);
         Brent solver;
         solver.setMaxEvaluations(maxEvaluations);
         return solver.solve(f, accuracy, guess, minVol, maxVol);
     }
 
+
     namespace {
 
     template<class T>
-    class RestoreVal {
+    class RestoreVal { // NOLINT(cppcoreguidelines-special-member-functions)
         T orig_;
         T &ref_;
     public:
@@ -126,7 +160,7 @@ namespace QuantLib {
 
     class OASHelper {
     public:
-        OASHelper(const ext::function<Real(Real)>& npvhelper,
+        OASHelper(const std::function<Real(Real)>& npvhelper,
                   Real targetValue):
             npvhelper_(npvhelper),
             targetValue_(targetValue)
@@ -138,7 +172,7 @@ namespace QuantLib {
             return targetValue_ - npvhelper_(x);
         }
     private:
-        const ext::function<Real(Real)>& npvhelper_;
+        const std::function<Real(Real)>& npvhelper_;
         Real targetValue_;
     };
 
@@ -153,10 +187,10 @@ namespace QuantLib {
                           Compounding compounding,
                           Frequency frequency)
     {
-        double zz=yts->zeroRate(b.maturityDate(),
-                                dayCounter,
-                                Continuous,
-                                NoFrequency);
+        Real zz=yts->zeroRate(b.maturityDate(),
+                              dayCounter,
+                              Continuous,
+                              NoFrequency);
         InterestRate baseRate(zz,
                               dayCounter,
                               Continuous,
@@ -165,16 +199,16 @@ namespace QuantLib {
                                   dayCounter,
                                   Continuous,
                                   NoFrequency);
-        double br=baseRate.equivalentRate(dayCounter,
-                                          compounding,
-                                          frequency,
-                                          yts->referenceDate(),
-                                          b.maturityDate()).rate();
-        double sr=spreadedRate.equivalentRate(dayCounter,
-                                              compounding,
-                                              frequency,
-                                              yts->referenceDate(),
-                                              b.maturityDate()).rate();
+        Real br=baseRate.equivalentRate(dayCounter,
+                                        compounding,
+                                        frequency,
+                                        yts->referenceDate(),
+                                        b.maturityDate()).rate();
+        Real sr=spreadedRate.equivalentRate(dayCounter,
+                                            compounding,
+                                            frequency,
+                                            yts->referenceDate(),
+                                            b.maturityDate()).rate();
         // Return the spread
         return sr-br;
     }
@@ -189,10 +223,10 @@ namespace QuantLib {
                           Compounding compounding,
                           Frequency frequency)
     {
-        double zz=yts->zeroRate(b.maturityDate(),
-                                dayCounter,
-                                compounding,
-                                frequency);
+        Real zz=yts->zeroRate(b.maturityDate(),
+                              dayCounter,
+                              compounding,
+                              frequency);
         InterestRate baseRate(zz,
                               dayCounter,
                               compounding,
@@ -202,22 +236,31 @@ namespace QuantLib {
                                   dayCounter,
                                   compounding,
                                   frequency);
-        double br=baseRate.equivalentRate(dayCounter,
-                                          Continuous,
-                                          NoFrequency,
-                                          yts->referenceDate(),
-                                          b.maturityDate()).rate();
-        double sr=spreadedRate.equivalentRate(dayCounter,
-                                              Continuous,
-                                              NoFrequency,
-                                              yts->referenceDate(),
-                                              b.maturityDate()).rate();
+        Real br=baseRate.equivalentRate(dayCounter,
+                                        Continuous,
+                                        NoFrequency,
+                                        yts->referenceDate(),
+                                        b.maturityDate()).rate();
+        Real sr=spreadedRate.equivalentRate(dayCounter,
+                                            Continuous,
+                                            NoFrequency,
+                                            yts->referenceDate(),
+                                            b.maturityDate()).rate();
         // Return the spread
         return sr-br;
     }
 
     }
 
+
+    class CallableBond::NPVSpreadHelper {
+      public:
+        explicit NPVSpreadHelper(CallableBond& bond);
+        Real operator()(Spread x) const;
+      private:
+        CallableBond& bond_;
+        const Instrument::results* results_;
+    };
 
     CallableBond::NPVSpreadHelper::NPVSpreadHelper(CallableBond& bond):
         bond_(bond),
@@ -226,16 +269,15 @@ namespace QuantLib {
         bond.setupArguments(bond.engine_->getArguments());
     }
 
-   Real CallableBond::NPVSpreadHelper::operator()(Real x) const
-   {
-       CallableBond::arguments* args=
-           dynamic_cast<CallableBond::arguments*>(bond_.engine_->getArguments());
-       // Pops the original value when function finishes
-       RestoreVal<Spread> restorer(args->spread);
-       args->spread=x;
-       bond_.engine_->calculate();
-       return results_->value;
-   }
+    Real CallableBond::NPVSpreadHelper::operator()(Real x) const
+    {
+        auto* args = dynamic_cast<CallableBond::arguments*>(bond_.engine_->getArguments());
+        // Pops the original value when function finishes
+        RestoreVal<Spread> restorer(args->spread);
+        args->spread=x;
+        bond_.engine_->calculate();
+        return results_->value;
+    }
 
     Spread CallableBond::OAS(Real cleanPrice,
                              const Handle<YieldTermStructure>& engineTS,
@@ -251,8 +293,9 @@ namespace QuantLib {
             settlement = settlementDate();
 
         Real dirtyPrice = cleanPrice + accruedAmount(settlement);
+        dirtyPrice /= 100.0 / notional(settlement);
 
-        ext::function<Real(Real)> f = NPVSpreadHelper(*this);
+        std::function<Real(Real)> f = NPVSpreadHelper(*this);
         OASHelper obj(f, dirtyPrice);
 
         Brent solver;
@@ -288,9 +331,9 @@ namespace QuantLib {
                              compounding,
                              frequency);
 
-        ext::function<Real(Real)> f = NPVSpreadHelper(*this);
+        std::function<Real(Real)> f = NPVSpreadHelper(*this);
 
-        Real P = f(oas) - accruedAmount(settlement);
+        Real P = f(oas) * 100.0 / notional(settlement) - accruedAmount(settlement);
 
         return P;
     }
@@ -318,12 +361,15 @@ namespace QuantLib {
                                  dayCounter,
                                  compounding,
                                  frequency);
-            
-        if ( P == 0.0 )
+
+        Real accrued = accruedAmount();
+        Real dirtyP = P + accrued;
+
+        if ( dirtyP == 0.0 ) {
             return 0;
-        else
+        } else
             {
-                return (Pmm-Ppp)/(2*P*bump);
+                return (Pmm-Ppp)/(2*dirtyP*bump);
             }
     }
 
@@ -350,90 +396,31 @@ namespace QuantLib {
                                  dayCounter,
                                  compounding,
                                  frequency);
-            
-        if ( P == 0.0 )
+
+        Real accrued = accruedAmount();
+        Real dirtyP = P + accrued;
+
+        if ( dirtyP == 0.0 ) {
             return 0;
-        else
+        } else
             {
-                return (Ppp + Pmm - 2*P) / ( std::pow(bump,2) * P);
-            }        
-
-    }
-
-
-    CallableFixedRateBond::CallableFixedRateBond(
-                              Natural settlementDays,
-                              Real faceAmount,
-                              const Schedule& schedule,
-                              const std::vector<Rate>& coupons,
-                              const DayCounter& accrualDayCounter,
-                              BusinessDayConvention paymentConvention,
-                              Real redemption,
-                              const Date& issueDate,
-                              const CallabilitySchedule& putCallSchedule)
-    : CallableBond(settlementDays, schedule, accrualDayCounter,
-                   issueDate, putCallSchedule) {
-
-        frequency_ = schedule.tenor().frequency();
-
-        bool isZeroCouponBond = (coupons.size() == 1 && close(coupons[0], 0.0));
-
-        if (!isZeroCouponBond) {
-            cashflows_ =
-                FixedRateLeg(schedule)
-                .withNotionals(faceAmount)
-                .withCouponRates(coupons, accrualDayCounter)
-                .withPaymentAdjustment(paymentConvention);
-
-            addRedemptionsToCashflows(std::vector<Real>(1, redemption));
-        } else {
-            Date redemptionDate = calendar_.adjust(maturityDate_,
-                                                   paymentConvention);
-            setSingleRedemption(faceAmount, redemption, redemptionDate);
-        }
-
-        // used for impliedVolatility() calculation
-        ext::shared_ptr<SimpleQuote> dummyVolQuote(new SimpleQuote(0.));
-        blackVolQuote_.linkTo(dummyVolQuote);
-        blackEngine_ = ext::shared_ptr<PricingEngine>(
-                   new BlackCallableFixedRateBondEngine(blackVolQuote_,
-                                                        blackDiscountCurve_));
-    }
-
-
-    Real CallableFixedRateBond::accrued(Date settlement) const {
-
-        if (settlement == Date()) settlement = settlementDate();
-
-        const bool IncludeToday = false;
-        for (Size i = 0; i<cashflows_.size(); ++i) {
-            // the first coupon paying after d is the one we're after
-            if (!cashflows_[i]->hasOccurred(settlement,IncludeToday)) {
-                ext::shared_ptr<Coupon> coupon =
-                    ext::dynamic_pointer_cast<Coupon>(cashflows_[i]);
-                if (coupon)
-                    // !!!
-                    return coupon->accruedAmount(settlement) /
-                           notional(settlement) * 100.0;
-                else
-                    return 0.0;
+                return (Ppp + Pmm - 2*P) / ( squared(bump) * dirtyP);
             }
-        }
-        return 0.0;
+
     }
 
 
-    void CallableFixedRateBond::setupArguments(
-                                       PricingEngine::arguments* args) const {
+    void CallableBond::setupArguments(PricingEngine::arguments* args) const {
 
         Bond::setupArguments(args);
-        CallableBond::arguments* arguments =
-            dynamic_cast<CallableBond::arguments*>(args);
 
-        QL_REQUIRE(arguments != 0, "no arguments given");
+        auto* arguments = dynamic_cast<CallableBond::arguments*>(args);
+
+        QL_REQUIRE(arguments != nullptr, "no arguments given");
 
         Date settlement = arguments->settlementDate;
 
+        arguments->faceAmount = faceAmount_;
         arguments->redemption = redemption()->amount();
         arguments->redemptionDate = redemption()->date();
 
@@ -445,7 +432,8 @@ namespace QuantLib {
         arguments->couponAmounts.reserve(cfs.size()-1);
 
         for (Size i=0; i<cfs.size()-1; i++) {
-            if (!cfs[i]->hasOccurred(settlement, false)) {
+            if (!cfs[i]->hasOccurred(settlement, false)
+                && !cfs[i]->tradingExCoupon(settlement)) {
                 arguments->couponDates.push_back(cfs[i]->date());
                 arguments->couponAmounts.push_back(cfs[i]->amount());
             }
@@ -453,34 +441,83 @@ namespace QuantLib {
 
         arguments->callabilityPrices.clear();
         arguments->callabilityDates.clear();
+        arguments->callabilityTypes.clear();
         arguments->callabilityPrices.reserve(putCallSchedule_.size());
         arguments->callabilityDates.reserve(putCallSchedule_.size());
+        arguments->callabilityTypes.reserve(putCallSchedule_.size());
 
         arguments->paymentDayCounter = paymentDayCounter_;
         arguments->frequency = frequency_;
 
         arguments->putCallSchedule = putCallSchedule_;
-        for (Size i=0; i<putCallSchedule_.size(); i++) {
-            if (!putCallSchedule_[i]->hasOccurred(settlement, false)) {
-                arguments->callabilityDates.push_back(
-                                                 putCallSchedule_[i]->date());
-                arguments->callabilityPrices.push_back(
-                                       putCallSchedule_[i]->price().amount());
+        for (const auto& i : putCallSchedule_) {
+            if (!i->hasOccurred(settlement, false)) {
+                arguments->callabilityDates.push_back(i->date());
+                arguments->callabilityTypes.push_back(i->type());
+                arguments->callabilityPrices.push_back(i->price().amount());
 
-                if (putCallSchedule_[i]->price().type()==
-                    Callability::Price::Clean) {
-                    /* calling accrued() forces accrued interest to be zero
-                       if future option date is also coupon date, so that dirty
-                       price = clean price. Use here because callability is
-                       always applied before coupon in the tree engine.
-                    */
-                    arguments->callabilityPrices.back() +=
-                        this->accrued(putCallSchedule_[i]->date());
+                if (i->price().type() == Bond::Price::Clean) {
+                    /* Convert clean call price to dirty using accrued interest
+                       at the call date. We ignore ex-coupon conventions here
+                       because the call is an issuer action governed by the
+                       indenture: the holder receives the call price plus accrued
+                       from the last payment date. Using market (ex-coupon) accrued
+                       would create an inconsistency with the tree's continuation
+                       value, which includes future coupons filtered at the
+                       settlement date (see GitHub issue #2236). */
+                    Date callDate = i->date();
+                    Real callAccrued = 0.0;
+                    for (const auto& cf : cashflows_) {
+                        if (!cf->hasOccurred(callDate, false)) {
+                            auto coupon = coupon_cast(cf);
+                            if (coupon != nullptr) {
+                                Real acc = coupon->accruedAmount(callDate);
+                                if (coupon->tradingExCoupon(callDate))
+                                    acc = coupon->amount() + acc;
+                                callAccrued = acc / notional(callDate) * 100.0;
+                            }
+                            break;
+                        }
+                    }
+                    arguments->callabilityPrices.back() += callAccrued;
                 }
             }
         }
 
         arguments->spread = 0.0;
+    }
+
+
+    CallableFixedRateBond::CallableFixedRateBond(
+                              Natural settlementDays,
+                              Real faceAmount,
+                              Schedule schedule,
+                              const std::vector<Rate>& coupons,
+                              const DayCounter& accrualDayCounter,
+                              BusinessDayConvention paymentConvention,
+                              Real redemption,
+                              const Date& issueDate,
+                              const CallabilitySchedule& putCallSchedule,
+                              const Period& exCouponPeriod,
+                              const Calendar& exCouponCalendar,
+                              BusinessDayConvention exCouponConvention,
+                              bool exCouponEndOfMonth)
+    : CallableBond(settlementDays, schedule.dates().back(), schedule.calendar(),
+                   accrualDayCounter, faceAmount, issueDate, putCallSchedule) {
+
+        frequency_ = schedule.hasTenor() ? schedule.tenor().frequency() : NoFrequency;
+
+        cashflows_ =
+            FixedRateLeg(std::move(schedule))
+            .withNotionals(faceAmount)
+            .withCouponRates(coupons, accrualDayCounter)
+            .withPaymentAdjustment(paymentConvention)
+            .withExCouponPeriod(exCouponPeriod,
+                                exCouponCalendar,
+                                exCouponConvention,
+                                exCouponEndOfMonth);
+
+        addRedemptionsToCashflows({redemption});
     }
 
 
@@ -494,17 +531,14 @@ namespace QuantLib {
                               Real redemption,
                               const Date& issueDate,
                               const CallabilitySchedule& putCallSchedule)
-    : CallableFixedRateBond(settlementDays,faceAmount,
-                            Schedule(issueDate, maturityDate,
-                                     Period(Once),
-                                     calendar,
-                                     paymentConvention,
-                                     paymentConvention,
-                                     DateGeneration::Backward,
-                                     false),
-                            std::vector<Rate>(1, 0.0), dayCounter,
-                            paymentConvention, redemption,
-                            issueDate, putCallSchedule) {}
+    : CallableBond(settlementDays, maturityDate, calendar,
+                   dayCounter, faceAmount, issueDate, putCallSchedule) {
+
+        frequency_ = Once;
+
+        Date redemptionDate = calendar_.adjust(maturityDate_,
+                                               paymentConvention);
+        setSingleRedemption(faceAmount, redemption, redemptionDate);
+    }
 
 }
-

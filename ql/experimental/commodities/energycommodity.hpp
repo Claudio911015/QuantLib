@@ -10,7 +10,7 @@
  under the terms of the QuantLib license.  You should have received a
  copy of the license along with this program; if not, please email
  <quantlib-dev@lists.sf.net>. The license is also available online at
- <http://quantlib.org/license.shtml>.
+ <https://www.quantlib.org/license.shtml>.
 
  This program is distributed in the hope that it will be useful, but WITHOUT
  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
@@ -37,12 +37,12 @@ namespace QuantLib {
     struct EnergyDailyPosition {
         Date date;
         Real quantityAmount;
-        Real payLegPrice;
-        Real receiveLegPrice;
+        Real payLegPrice = 0;
+        Real receiveLegPrice = 0;
         Real riskDelta;
-        bool unrealized;
+        bool unrealized = false;
 
-        EnergyDailyPosition();
+        EnergyDailyPosition() = default;
         EnergyDailyPosition(const Date& date,
                             Real payLegPrice,
                             Real receiveLegPrice,
@@ -86,21 +86,26 @@ namespace QuantLib {
                                QuarterlySettlement,
                                YearlySettlement };
 
-        EnergyCommodity(
-                    const CommodityType& commodityType,
-                    const ext::shared_ptr<SecondaryCosts>& secondaryCosts);
+        EnergyCommodity(CommodityType commodityType,
+                        const ext::shared_ptr<SecondaryCosts>& secondaryCosts);
 
         virtual Quantity quantity() const = 0;
         const CommodityType& commodityType() const;
 
-        void setupArguments(PricingEngine::arguments*) const;
-        void fetchResults(const PricingEngine::results*) const;
+        void setupArguments(PricingEngine::arguments*) const override;
+        void fetchResults(const PricingEngine::results*) const override;
 
       protected:
         static Real calculateFxConversionFactor(const Currency& fromCurrency,
                                                 const Currency& toCurrency,
                                                 const Date& evaluationDate);
+        //! Factor converting a quantity from one unit of measure to another.
         static Real calculateUomConversionFactor(
+                                       const CommodityType& commodityType,
+                                       const UnitOfMeasure& fromUnitOfMeasure,
+                                       const UnitOfMeasure& toUnitOfMeasure);
+        //! Factor converting a price per source unit to a price per target unit.
+        static Real calculateUomPriceConversionFactor(
                                        const CommodityType& commodityType,
                                        const UnitOfMeasure& fromUnitOfMeasure,
                                        const UnitOfMeasure& toUnitOfMeasure);
@@ -119,7 +124,7 @@ namespace QuantLib {
       public:
         Currency currency;
         UnitOfMeasure unitOfMeasure;
-        void validate() const {}
+        void validate() const override {}
     };
 
     class EnergyCommodity::results : public Instrument::results {
@@ -127,9 +132,7 @@ namespace QuantLib {
         Real NPV;
         Currency currency;
         UnitOfMeasure unitOfMeasure;
-        void reset() {
-            Instrument::results::reset();
-        }
+        void reset() override { Instrument::results::reset(); }
     };
 
     class EnergyCommodity::engine
